@@ -49,7 +49,7 @@ test('sign-in parameters leave the page to no service', async ({ page }) => {
   await expect.poll(() => sent.map((body) => JSON.parse(body))).toEqual([{ url: 'http://127.0.0.1:44327/#type=recovery', referrer: 'http://127.0.0.1:44327/#type=recovery' }]);
 });
 
-test('the previous page\'s sign-in parameters reach no tag', async ({ page }) => {
+test("the previous page's sign-in parameters reach no tag", async ({ page }) => {
   await serve(page);
   await page.goto('http://127.0.0.1:44327/?token_hash=invented&utm=1');
   await page.getByRole('button', { name: 'Accept all' }).click();
