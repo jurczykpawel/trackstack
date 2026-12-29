@@ -117,6 +117,7 @@ test('finds the database in `hosting` too, and there is none for files', async (
   await decisionsOf(written({ type: 'cloudflare', worker: 'example-consent', account_id: ACCOUNT, databaseId: DATABASE }), reader, ME);
   assert.deepEqual(found, [{ account_id: ACCOUNT, databaseId: DATABASE }]);
   await assert.rejects(decisionsOf(written({ type: 'files' }), reader, ME), /hosting\.type "files"/);
+  for (const work of [decisionsOf, eraseDecisions]) await assert.rejects(work(written({ type: 'server' }), reader, ME), /node server\.mjs decisions\|erase <consentId>/);
 });
 
 test('reads one person across all groups in one query, oldest first', async () => {

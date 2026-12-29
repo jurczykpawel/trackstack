@@ -14,6 +14,8 @@
 
 With `hosting.type: "files"` only the containers are published; the banner files are built and uploaded by hand.
 
+With `hosting.type: "server"` the banner step writes `dist/server/` into the instance directory (live targets only; `deployBanner` is not called), for you to copy and start. `decisionsOf` and `eraseDecisions` refuse: the log is on that server, `node server.mjs decisions|erase <consentId>`.
+
 `sameMeaning` accepts changed consent texts without asking visitors again, like `--same-meaning` of `cookiestack-edge`; the publication remembers it for a resume.
 
 `targets` supplies `gtm` (an `Api`), `secret(entry)`, `deployBanner(config)` and `fetch`, so a simulator or a test can stand in for the real accounts.

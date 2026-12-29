@@ -3,7 +3,7 @@ import { UUID, type ConsentLog } from './compose';
 
 export interface LogEnv { CONSENT_LOG?: D1Database; CONSENT_LIMIT?: RateLimit }
 
-const SCHEMA = [
+export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS decisions (event_id TEXT PRIMARY KEY, consent_id TEXT NOT NULL, host TEXT NOT NULL, grp TEXT NOT NULL,
     variant TEXT NOT NULL, purposes TEXT NOT NULL, action TEXT NOT NULL, received INTEGER NOT NULL) WITHOUT ROWID`,
   'CREATE INDEX IF NOT EXISTS decisions_person ON decisions (consent_id)',
@@ -12,7 +12,7 @@ const SCHEMA = [
 const HASH = /^[0-9a-f]{64}$/;
 const PURPOSES = ['analytics', 'marketing'];
 const ACTIONS = ['first', 'again', 'change', 'withdraw'];
-const MAX_BYTES = 1000;
+export const MAX_BYTES = 1000;
 const HOUR = 3_600_000;
 
 const answer = (status: number) => new Response(null, { status, headers: { 'cache-control': 'no-store' } });

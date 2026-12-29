@@ -2,11 +2,12 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+import { buildSync } from 'esbuild';
 import { getDomain } from 'tldts';
 import { z } from 'zod';
 import { trackingOf } from '../../gtm/lib.ts';
 import { consentRevision, generatedText, KNOWN_TOOLS, resolveSite, requirePolicyHref, type SiteConsentConfig } from '../../packages/site-consent/src/config.ts';
-import { CONSENT_PATH, withSettings, type Entry } from '../src/compose.ts';
+import { CONSENT_PATH, withSettings, workerFile, type Entry } from '../src/compose.ts';
 import { themeProblems } from '../src/theme.ts';
 import { CONSENT_TEXT_REVISION } from '../../packages/site-consent/src/text.ts';
 
@@ -78,6 +79,7 @@ const hosting = z.discriminatedUnion('type', [
     databaseId: databaseId.describe(DATABASE),
   }),
   z.strictObject({ type: z.literal('files').describe('Plain files you upload to any web server.') }),
+  z.strictObject({ type: z.literal('server').describe('Your own server with Node.js or Docker, behind your web server.') }),
 ]);
 export const instanceFile = z.strictObject({
   schemaVersion: z.literal(1).describe('Format of this file: 1.'),
@@ -93,7 +95,7 @@ export const instanceFile = z.strictObject({
     databaseId: databaseId.describe(`Older notation; with hosting write hosting.databaseId. ${DATABASE}`),
     days: z.number().int().positive().optional().describe('How long a logged decision is kept; by default the longest cookie.days.'),
     groups: z.array(z.string()).nonempty().optional().describe('<brand id>/<group id> to log; without it every group.'),
-  }).optional().describe('Keeps every decision in a D1 database of your Cloudflare account.'),
+  }).optional().describe('Keeps every decision in your own database: D1 of your Cloudflare account, or a file on your server.'),
 }).superRefine(({ hosting, worker, account_id, consentLog }, context) => {
   const problem = (field: string, message: string) => context.addIssue({ code: 'custom', path: field.split('.'), message });
   if (hosting) {
@@ -102,7 +104,7 @@ export const instanceFile = z.strictObject({
     if (consentLog?.databaseId !== undefined) problem('consentLog.databaseId', 'remove it; with Cloudflare write it as hosting.databaseId');
     else if (consentLog && hosting.type === 'cloudflare' && !hosting.databaseId) problem('hosting.databaseId', 'consentLog needs a database');
   } else if (worker === undefined && account_id === undefined) {
-    problem('hosting', 'required: { "type": "cloudflare", "worker": …, "account_id": … } or { "type": "files" }');
+    problem('hosting', 'required: { "type": "cloudflare", "worker": …, "account_id": … }, { "type": "server" } or { "type": "files" }');
   } else {
     if (worker === undefined) problem('worker', 'required next to account_id');
     if (account_id === undefined) problem('account_id', 'required next to worker');
@@ -119,7 +121,8 @@ export function hostingOf({ hosting: place, worker, account_id, consentLog }: z.
 /** For what only a Worker can do. */
 export function workerOf(instance: z.infer<typeof instanceFile>) {
   const place = hostingOf(instance);
-  if (place.type !== 'cloudflare') throw new Error('hosting.type "files" has no Worker: run `build` in cookiestack-edge and upload dist/hosts/<host>/_c/consent.js to each host, or set hosting.type to "cloudflare".');
+  if (place.type === 'files') throw new Error('hosting.type "files" has no Worker: run `build` in cookiestack-edge and upload dist/hosts/<host>/_c/consent.js to each host, or set hosting.type to "cloudflare".');
+  if (place.type === 'server') throw new Error('hosting.type "server" has no Worker: run `deploy` in cookiestack-edge and start dist/server/ on your server.');
   return place;
 }
 
@@ -262,8 +265,8 @@ export function loadInstance(dir: string, { compare = true, sameMeaning = false,
     entries.push({ zone: zoneOf(entry.host), version, ...entry });
   };
   const { consentLog } = instance;
-  const files = hostingOf(instance).type === 'files';
-  if (files && consentLog) problems.push('consentLog: needs a Worker; remove it (hosting.type is "files")');
+  const { type } = hostingOf(instance);
+  if (type === 'files' && consentLog) problems.push('consentLog: needs a Worker; remove it (hosting.type is "files")');
   /** The longest a banner of this instance keeps a consent: the proof has to live as long. */
   let longest = 0;
   if (!existsSync(join(KIT, 'versions', `${version}.txt`))) problems.push(`moduleVersion: ${version} is not in versions/`);
@@ -334,7 +337,7 @@ export function loadInstance(dir: string, { compare = true, sameMeaning = false,
   for (const { host: one, zone, settings } of entries) {
     const { gtmPath, gtmId } = (settings ?? {}) as SiteConsentConfig;
     if (!gtmPath) continue;
-    if (files) { problems.push(`${one}: gtmPath: needs a Worker; remove it (hosting.type is "files")`); continue; }
+    if (type !== 'cloudflare') { problems.push(`${one}: gtmPath: needs a Worker; remove it (hosting.type is "${type}")`); continue; }
     if (!gtmId) { problems.push(`${one}: gtmPath: needs gtmId`); continue; }
     const key = `${zone}${gtmPath}`;
     const found = paths.get(key) ?? { zone, path: gtmPath as `/${string}/`, ids: new Set<string>() };
@@ -364,9 +367,66 @@ export function loadInstance(dir: string, { compare = true, sameMeaning = false,
 
 export const moduleFile = (version: string) => readFileSync(join(KIT, 'versions', `${version}.txt`), 'utf8');
 
-/** What each host is served. */
-export const servedFiles = ({ entries }: Instance) =>
-  new Map(entries.map(({ host: name, version, settings, hosts, ownCookieBefore }) => [name, withSettings(moduleFile(version), settings, hosts, ownCookieBefore)]));
+/** Site copies for build, sync and status. A returning Node server answers the same paths as before the outage. */
+export function servedFiles({ instance, entries }: Instance) {
+  const server = hostingOf(instance).type === 'server';
+  return new Map(entries.map((entry) => {
+    const code = moduleFile(entry.version);
+    return [entry.host, server ? workerFile(code, entry) : withSettings(code, entry.settings, entry.hosts, entry.ownCookieBefore)];
+  }));
+}
+
+/** For your own server: the Worker's code with the entries and module versions in one file, and how to run it in Docker. */
+function writeServer({ dir, entries }: Instance) {
+  const out = join(dir, 'dist', 'server');
+  mkdirSync(out, { recursive: true });
+  buildSync({
+    stdin: { resolveDir: KIT, contents: [
+      `import { run } from './server/server.ts';`,
+      `import { FILES } from './src/versions.ts';`,
+      `run({ entries: ${JSON.stringify(entries)}, files: FILES }, ${JSON.stringify(LOG_LIMIT)});`,
+    ].join('\n') },
+    bundle: true, platform: 'node', format: 'esm', target: 'node26', loader: { '.txt': 'text' }, outfile: join(out, 'server.mjs'), logLevel: 'silent',
+  });
+  writeFileSync(join(out, 'compose.yaml'), COMPOSE);
+}
+
+const COMPOSE = `# Written by TrackStack. After a new server.mjs or compose.yaml: docker compose up -d --force-recreate
+name: trackstack-consent
+services:
+  consent:
+    image: node:26-alpine
+    user: node
+    working_dir: /app
+    command: ["node", "server.mjs"]
+    environment:
+      HOST: 0.0.0.0
+      PORT: "8080"
+      CONSENT_DB: /home/node/consent.db
+      # The header with the visitor's address, when another proxy stands before yours (e.g. cf-connecting-ip).
+      CLIENT_IP_HEADER: \${CLIENT_IP_HEADER:-}
+    ports:
+      - "127.0.0.1:\${PORT:-8790}:8080"
+    volumes:
+      - ./server.mjs:/app/server.mjs:ro
+      - consent-data:/home/node
+    restart: unless-stopped
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+volumes:
+  consent-data:
+`;
+
+/** What to do with `dist/server/` of the instance in `dir`. */
+export const serverSteps = (dir: string) => [
+  `copy server.mjs and compose.yaml (only these two) from ${join(dir, 'dist', 'server')} to your server`,
+  'there, in that directory: docker compose up -d --force-recreate',
+  'have your web server pass /_c/* of every host to 127.0.0.1:8790 (docs/client-setup.md, path C)',
+  'then run status',
+];
 
 /** Writes the ready files into `out`; with Cloudflare also the Worker and its wrangler config, and returns the config. */
 /** `contentOnly` leaves the routes out: wrangler then keeps the live ones, and a key without access to routes is enough. */
@@ -378,7 +438,7 @@ export function build(loaded: Instance, out = join(loaded.dir, 'dist'), { conten
     writeFileSync(join(out, 'hosts', name, CONSENT_PATH), file);
   }
   const place = hostingOf(instance);
-  if (place.type === 'files') return;
+  if (place.type !== 'cloudflare') return;
   const databaseId = instance.consentLog && place.databaseId;
   const log = databaseId ? {
     d1_databases: [{ binding: 'CONSENT_LOG', database_id: databaseId }],
@@ -415,10 +475,12 @@ export type WorkerConfig = NonNullable<ReturnType<typeof build>>;
  * Builds, records who is asked and what they are shown, then publishes: a publication that fails halfway may already be live.
  * `archive: false` is for a rehearsal, whose texts nobody sees
  * and whose new entries of the lock are marked: they prove no publication.
+ * For your own server `dist/server/` is the publication, so a rehearsal writes none and `publish` is not asked.
  */
 export async function deploy(loaded: Instance, publish: (config: WorkerConfig) => Promise<void>, { archive = true, ...options }: { contentOnly?: boolean; archive?: boolean } = {}) {
-  workerOf(loaded.instance);
-  const config = build(loaded, undefined, options)!;
+  const own = hostingOf(loaded.instance).type === 'server';
+  if (!own) workerOf(loaded.instance);
+  const config = build(loaded, undefined, options);
   if (archive) archiveTexts(loaded);
   // Nothing is ever dropped: a removed host keeps the decisions it was given.
   const key = ({ cookie, revision, hosts }: Instance['asked'][number]) => JSON.stringify([cookie, revision, hosts]);
@@ -429,5 +491,6 @@ export async function deploy(loaded: Instance, publish: (config: WorkerConfig) =
   const asked = archive ? loaded.asked : loaded.asked.map((one) => (released(one) ? one : { ...one, rehearsal: true as const }));
   const record = new Map([...before, ...asked].map((entry) => [`${key(entry)}${entry.purposes}`, entry]));
   writeFileSync(join(loaded.dir, LOCK), `${JSON.stringify([...record.values()], null, 2)}\n`);
-  await publish(config);
+  if (!own) await publish(config!);
+  else if (archive) writeServer(loaded);
 }

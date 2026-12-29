@@ -63,8 +63,16 @@ describe('the two notations', () => {
     ['a log without a database, old notation', { ...OLD, consentLog: {} }, ['consentLog.databaseId']],
     ['an unknown place', { hosting: { type: 'ftp' } }, ['hosting.type']],
     ['files with fields', { hosting: { type: 'files', worker: 'x' } }, ['worker']],
+    ['a server with fields', { hosting: { type: 'server', worker: 'x' } }, ['worker']],
   ])('rejects %s and names the field', (_, place, fields) => {
     for (const field of fields) expect(() => load(instance(place, { gtmPath: false }))).toThrow(field);
+  });
+});
+
+describe('a server of your own', () => {
+  it('takes a consent log without a database, and no gateway path', () => {
+    expect(load(instance({ hosting: { type: 'server' }, consentLog: {} }, { gtmPath: false })).entries.some((entry) => entry.log)).toBe(true);
+    expect(() => load(instance({ hosting: { type: 'server' } }))).toThrow(/gtmPath: needs a Worker; remove it \(hosting\.type is "server"\)/);
   });
 });
 

@@ -1,5 +1,6 @@
 // Stand-in for Cloudflare, Google and the hosts of a client, loaded into the real command with --import. Its state lives in STUB_STATE.
 import { readFileSync, writeFileSync } from 'node:fs';
+import { get } from 'node:http';
 import { join } from 'node:path';
 import { fakeGtm } from './fake-gtm.ts';
 import { JWKS_URL } from '../../licensing/seller.ts';
@@ -168,6 +169,11 @@ globalThis.fetch = (async (input: string | URL, init: RequestInit = {}) => {
     const body = state.health && url.origin in state.health ? state.health[url.origin] : 'ok';
     if (body === null) throw new TypeError('fetch failed');
     answer = new Response(body);
+  } else if (state.behind) {
+    // The hosts stand behind a proxy to the client's own server.
+    answer = await new Promise<Response>((done, failed) => get({ port: state.behind, path: url.pathname, headers: { host: url.host } }, async (response) => {
+      done(new Response(Buffer.concat(await response.toArray()), { status: response.statusCode, headers: response.headers as Record<string, string> }));
+    }).on('error', failed));
   } else {
     const entry = state.entries?.find((e: any) => e.host === url.host);
     const routed = state.routes.some((r: any) => r.pattern === `${url.host}/_c/*` && r.script === 'example-consent');

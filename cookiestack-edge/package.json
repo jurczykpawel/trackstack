@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "vitest run --testTimeout=30000 --hookTimeout=30000",
-    "typecheck": "wrangler types --config types.wrangler.jsonc && tsc && tsc -p scripts",
+    "typecheck": "wrangler types --config types.wrangler.jsonc && tsc && tsc -p scripts && tsc -p server",
     "check": "tsx scripts/cli.ts check",
     "build": "tsx scripts/cli.ts build",
     "deploy": "tsx scripts/cli.ts deploy",

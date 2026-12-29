@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { cloudflare, databaseName, ensureDatabase, findDatabase, inspectRoutes } from './cloudflare.ts';
-import { build, hostingOf, loadInstance, servedFiles, type Instance } from './cookiestack-edge/scripts/instance.ts';
+import { build, hostingOf, loadInstance, serverSteps, servedFiles, type Instance } from './cookiestack-edge/scripts/instance.ts';
 import { CONSENT_PATH } from './cookiestack-edge/src/compose.ts';
 import { brandsIn, chooseAccounts, makeMissing, newProblems, serverConfigs, standInNew } from './google.ts';
 import { bwSecret, serviceAccountKey } from './gtm/api.ts';
@@ -40,7 +40,7 @@ function needs(dir: string, files?: Record<string, string>) {
   const brands = names.map(read);
   const banner = Boolean(instance.moduleOnlyHosts?.length) || brands.some((brand) => brand.groups?.length);
   const tracking: { web: string; server?: string; domain?: string; sgtm_url?: string; meta_pixel_id?: string; capi_token_entry?: string }[] = brands.flatMap((brand) => brand.tracking ?? []);
-  return { instance, tracking, banner, worker: banner && instance.hosting?.type !== 'files' };
+  return { instance, tracking, banner, worker: banner && !['files', 'server'].includes(instance.hosting?.type) };
 }
 
 /** The directory with a stand-in for the database that `publish` is going to make; other commands keep asking for it. */
@@ -142,7 +142,7 @@ const line = (name: string, matches: boolean) => console.log(`${name}: ${matches
 /** Prints every host, container and measurement server; `ok` when all answer as published and the files have not moved on. */
 async function report(dir: string, loaded: Instance, targets: ReturnType<typeof liveTargets>) {
   const { published, draft, containers } = await status(dir, targets);
-  if (published === undefined) { console.log('Nothing is published from this directory yet.'); return { ok: false, matches: false, draft, silent: [] }; }
+  if (published === undefined) { console.log('Nothing is published from this directory yet.'); return { ok: false, matches: false, containersMatch: false, draft, silent: [] }; }
   const hosts = await hostStates(loaded, targets.fetch);
   for (const { host, matches } of hosts) line(host, matches);
   for (const { brand, kind, container, matches } of containers) line(`${brand} ${kind} ${container}`, matches);
@@ -154,10 +154,10 @@ async function report(dir: string, loaded: Instance, targets: ReturnType<typeof 
   }
   if (draft) console.log('The files changed since the last publication: run publish.');
   const matches = [...hosts, ...containers].every((one) => one.matches);
-  return { ok: matches && !draft && !silent.length, matches, draft, silent };
+  return { ok: matches && !draft && !silent.length, matches, containersMatch: containers.every((one) => one.matches), draft, silent };
 }
 
-/** Publishes and returns the exit code: 0 all answers, 3 all is published and only a measurement server is silent, 1 anything else. */
+/** Publishes and returns the exit code: 0 all answers, 3 all is published and only what the client runs does not, 1 anything else. */
 async function publication(dir: string) {
   const latest = values.resume ? history(dir).at(-1) : undefined;
   if (values.resume && !latest) throw new Error('Nothing to resume: this directory has no publication.');
@@ -180,7 +180,8 @@ async function publication(dir: string) {
     console.log(`Published. The files have changed since and do not load:\n${(error as Error).message}`);
     return 1;
   }
-  const files = hostingOf(loaded.instance).type === 'files';
+  const { type } = hostingOf(loaded.instance), files = type === 'files';
+  const own = type === 'server' && loaded.entries.length > 0;
   const published = loadFiles(dir, done.files);
   // A resume may find another draft: the hosts of a Worker are compared with what went out.
   if (!files) loaded = published.loaded;
@@ -190,17 +191,19 @@ async function publication(dir: string) {
     build(loaded);
     console.log('Upload each file to its host (Content-Type: text/javascript; charset=utf-8, Cache-Control: public, max-age=300):');
     for (const { host } of loaded.entries) console.log(`  ${join(dir, 'dist', 'hosts', host, CONSENT_PATH)} -> https://${host}${CONSENT_PATH}`);
-  } else {
+  } else if (!own) {
     // Up to 60 s for the hosts to hand out the new file.
     const until = Date.now() + 60_000;
     while (Date.now() < until && !(await hostStates(loaded, targets.fetch)).every((one) => one.matches)) await new Promise((next) => setTimeout(next, 3000));
   }
-  const { ok, matches, draft, silent } = await report(dir, loaded, targets);
+  const { ok, matches, containersMatch, draft, silent } = await report(dir, loaded, targets);
   const foreign = await foreignTags(published.brands, targets.gtm), second = await secondForwards(published.brands, targets.gtm);
   // Only a key that is in use: it sends from a server container, or it has just made the pixel.
   const pixels = await pixelNotes([...published.brands.values()].filter((one) => one.capi_token_entry && (one.server || meta?.made.has(one.meta_pixel_id))), secret);
   for (const note of pixels.unchecked) console.log(note);
   console.log('Left to do by hand:');
+  // Until the new directory is started, the hosts cannot answer with it.
+  if (own && !matches) for (const step of serverSteps(dir)) console.log(`- ${step}`);
   for (const note of pixels.left) console.log(`- ${note}`);
   if (loaded.entries.length) console.log(`- on every page, high in <head>: <script src="${CONSENT_PATH}"></script>`);
   if (loaded.gateways.length) console.log(`- the gateway for gtmPath: cd gtm-gateway && npm ci && npm run deploy -- --instance ${dir}`);
@@ -209,9 +212,10 @@ async function publication(dir: string) {
   for (const server of silent) console.log(`- the measurement server ${server} does not answer: Google Analytics events are lost until it runs${configure}`);
   for (const { web, name } of foreign) console.log(`- ${web}: the tag "${name}" sends to Google past your server: delete it in Tag Manager or add its name to retire.tag`);
   for (const { server, name } of second) console.log(`- ${server}: the tag "${name}" also forwards to Google Analytics, so events may be counted twice: pause or delete it in Tag Manager`);
-  if (!matches) console.log(files ? 'Upload the files, then run publish again to confirm.' : 'For a host marked DIFFERENT check that its DNS record is proxied, then run status.');
+  if (!matches && !own) console.log(files ? 'Upload the files, then run publish again to confirm.' : 'For a host marked DIFFERENT check that its DNS record is proxied, then run status.');
   if (ok) return 0;
-  return matches && !draft ? 3 : 1;
+  // The client's own server may be behind; everything TrackStack publishes may not.
+  return (own ? containersMatch : matches) && !draft ? 3 : 1;
 }
 
 /** Prints only the values, for CONTAINER_CONFIG of the measurement servers; with --json also the addresses of each. */
