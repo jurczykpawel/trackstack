@@ -16,7 +16,7 @@ For freelancers, small businesses and agencies that want analytics and ad measur
 ## Why
 
 - **Nothing loads before consent:** GTM, GA4 and Meta start only after the visitor agrees; refusal is one click.
-- **Your domain, your data:** the banner is served from the site's own domain; an optional [consent log](cookiestack-edge/README.md#consent-log) (early) stores choices in a D1 database in your own Cloudflare account.
+- **Your domain, your data:** the banner is served from the site's own domain; an optional [consent log](cookiestack-edge/README.md#consent-log) (early) stores choices in your own Cloudflare account or on your own server.
 - **One change, every site:** brand settings are JSON files; one command (`trackstack publish`) updates the hosts and the Tag Manager containers.
 
 ## How it works
@@ -30,7 +30,7 @@ For freelancers, small businesses and agencies that want analytics and ad measur
 - Node.js 26+.
 - A Meta pixel, and accounts in Tag Manager and Analytics. Containers and the GA4 data stream you already have are named by their ids; for those you do not have write `"new"` and `publish` makes them ([docs/client-setup.md](docs/client-setup.md#let-publish-make-the-containers-and-the-ga4-property)).
 - A Google service account key (JSON): switch on the Tag Manager API for its project and add its e-mail to the containers as a user with Publish.
-- A Cloudflare API token and your domain in that account, with proxied DNS records. Or any web server for plain files.
+- A Cloudflare API token and your domain in that account, with proxied DNS records. Or your own server with Docker or Node.js, or any web server for plain files.
 - With a server-side GTM container: a Meta Conversions API token.
 
 ## Quick start
@@ -57,7 +57,7 @@ Add the banner high in `<head>` on every page, and remove the old trackers and c
 <script src="/_c/consent.js"></script>
 ```
 
-`publish` first checks files, keys, the Cloudflare account, routes, every container and the [license](#license), and lists what is missing before it writes anything. Then it publishes the banner and the containers, adds missing routes, waits for the hosts and says what is left to do by hand, including a measurement server that does not answer and a Google tag in a web container that TrackStack did not make. With `consentLog` (D1: Edit on the token) it also makes the database.
+`publish` first checks files, keys, the Cloudflare account, routes, every container and the [license](#license), and lists what is missing before it writes anything. Then it publishes the banner and the containers, adds missing routes, waits for the hosts and says what is left to do by hand, including a measurement server that does not answer and a Google tag in a web container that TrackStack did not make. With `consentLog` on Cloudflare (D1: Edit on the token) it also makes the database.
 
 - **Your own server:** set `"hosting": { "type": "server" }`; `publish` writes `dist/server/`, which you start with `docker compose up -d` behind your web server. Banner, cookie removal and consent log work as with Cloudflare: [path C](docs/client-setup.md#4a-path-c-your-own-server-with-docker).
 - **Plain files:** set `"hosting": { "type": "files" }` in `instance.json` and remove `gtmPath` and `consentLog`. No Cloudflare token is needed; `publish` publishes the containers and builds `../my-client/dist/hosts/<host>/_c/consent.js`. Upload each file to its host and run `publish` again to confirm. To see the banner first, without any keys, build only these files: [step 4 of the guide](docs/client-setup.md#4-path-b-without-cloudflare).
@@ -75,7 +75,7 @@ The example fits the free version: one consent group and one domain.
 | Part | Folder | What it does |
 |---|---|---|
 | Consent module (CookieStack) | `packages/site-consent/` | banner (Vanilla CookieConsent), Consent Mode v2, CSP helpers; for Astro or a single script |
-| Cloudflare delivery | `cookiestack-edge/` | serves each host its own `/_c/consent.js`; also builds plain files for any web server |
+| Banner delivery | `cookiestack-edge/` | serves each host its own `/_c/consent.js` from a Cloudflare Worker or your own server; also builds plain files for any web server |
 | Google tag gateway | `gtm-gateway/` | Worker that serves GTM from your domain |
 | Tag Manager templates | `gtm/` | `plan` / `apply` for web and server containers |
 

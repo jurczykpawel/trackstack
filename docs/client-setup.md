@@ -9,7 +9,7 @@ Result: the site and the shop (say `example.org` and `shop.example.org`) show on
 - The address of your server-side GTM (`https://…`), or the decision to have none (`[]`).
 - The full address of the privacy policy (`https://…`).
 - Access to the code or server of every site.
-- A license, if this goes beyond one consent group or one domain: both are free once per person or company that publishes, counted over all clients. Put the token in `TRACKSTACK_LICENSE` ([what it covers](../README.md#license)). `npm run trackstack -- publish`, `deploy`, `gtm -- apply --publish` and, without a Worker, `build` and `sync` check it before they publish. The example instance has one group and one domain, so it is free.
+- A license, if this goes beyond one consent group or one domain: both are free once per person or company that publishes, counted over all clients. Put the token in `TRACKSTACK_LICENSE` ([what it covers](../README.md#license)). `npm run trackstack -- publish`, `deploy`, `gtm -- apply --publish` and, with plain files (path B), `build` and `sync` check it before they publish. The example instance has one group and one domain, so it is free.
 
 The short way, after the directory of step 2 is filled: set the keys and run `npm run trackstack -- publish --instance "$INST"` in `$KIT` ([Quick start](../README.md#quick-start)). It does steps 3, 4 and 7 at once, names everything that is missing and ends with what is left (steps 5 and 6; with `gtmPath` also the gateway from step 3). The commands below are the same steps one by one.
 
@@ -317,7 +317,7 @@ npm run gtm -- apply "$BRAND" --instance "$INST" --publish   # after checking in
 
 ## 8. Changes after launch
 
-Always: edit the brand file → `check` → publish (A: `deploy`, commit, `status`; B: `build`, upload).
+Always: edit the brand file → `check` → publish (A: `deploy`, commit, `status`; B: `build`, upload; C: `publish`, copy the two files, restart, `status`, commit).
 
 - **Text or link:** just publish. Visitors are not asked again; if they should be, raise `revision`. On path A `sync` refreshes the fallback copy at the next publication of the site.
 - **New tool or container:** first the site with the new CSP (A: `sync`), then publish the settings. Removal: the other way round. Changing the set of `tools` asks again by itself.
