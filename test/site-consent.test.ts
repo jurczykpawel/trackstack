@@ -562,10 +562,10 @@ test('a value with ? or # goes as a whole and state in the path does not count',
   ['/#access_token=A?B&x=3', '/#x=3'],
   ['/a&state=IL?code=SAVE10', '/a&state=IL?code=SAVE10'],
   ['/?a=b&token=x&', '/?a=b'],
-  ['/#?token=x', '/'],
+  ['/#?token=x', '/#'],
   ['/#/a&state=IL?code=SAVE10', '/#/a&state=IL?code=SAVE10'],
   ['/?code=a#/login?state=b&token=c?d#e', '/#/login?state=b'],
-  ['/?next=a?token=b#x=y#state=z&code=SAVE10', '/?next=a?token=b#x=y#state=z&code=SAVE10'],
+  ['/?next=a?token=b#x=y#state=z&code=SAVE10', '/?next=a#x=y#state=z'],
  ]) assert.equal(send('event', { url }).url, clean, url);
 });
 
@@ -590,6 +590,21 @@ test('a sign-in parameter after a route in the fragment is removed', () => {
   ['/#', '/#'],
   ['/?', '/?'],
   ['/docs/access_token=1', '/docs/access_token=1'],
+ ];
+ assert.deepEqual(cases.map(([url]) => send('event', { url, referrer: url })),
+  cases.map(([, clean]) => ({ url: clean, referrer: clean })));
+});
+
+test('a sign-in parameter in a second parameter list is removed', () => {
+ const send = beforeSend();
+ const cases = [
+  ['/#/callback?next=a#access_token=KEY', '/#/callback?next=a'],
+  ['/#a=1#access_token=KEY', '/#a=1'],
+  ['/#/a?x=1&y=2#state=s&code=KEY', '/#/a?x=1&y=2#state=s'],
+  ['/#/a&state=s#code=KEY', '/#/a&state=s'],
+  ['/#/a&state=s&code=KEY?more', '/#/a&state=s'],
+  ['/#/callback?x=1#%74oken=A?B#C&y=%2f', '/#/callback?x=1#y=%2f'],
+  ['/?token=KEY#section', '/#section'],
  ];
  assert.deepEqual(cases.map(([url]) => send('event', { url, referrer: url })),
   cases.map(([, clean]) => ({ url: clean, referrer: clean })));

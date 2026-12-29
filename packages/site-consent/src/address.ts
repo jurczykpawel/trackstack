@@ -6,39 +6,36 @@ function name(part: string): string {
   try { return decodeURIComponent(raw).toLowerCase(); } catch { return raw.toLowerCase(); }
 }
 
-/** Values and retained names keep their original spelling. */
+function split(part = '') {
+  return [...part.matchAll(/(^#\/|[?#&])([^?#&]*)/g)].map(([, mark, text]) => ({ mark, text, key: name(text) }));
+}
+
+/** The first # ends the query. Within each part a sign-in value runs up to the next &. */
 export function withoutSignIn(address: string): string {
-  const [base, fragment] = address.split(/#(.*)/s);
-  const [path, query] = base.split(/\?(.*)/s);
-  const search = query?.split('&') ?? [];
-  const signInNames = (parts: string[]) => [...search, ...parts].some((part) => name(part) === 'state')
-    ? [...SIGN_IN, 'code'] : SIGN_IN;
+  const [base, fragment] = address.split(/(#.*)/s);
+  const [path, query] = base.split(/(\?.*)/s);
+  const search = split(query);
+  const hash = split(fragment);
+  // Before the ? of a #/ route, state applies only to a code in that same path.
+  const first = hash.findIndex(({ mark }) => mark === '?' || mark === '#');
+  const routeEnd = fragment?.startsWith('#/') && hash[first]?.mark === '?' ? first : 0;
+  const hasState = (pieces: typeof hash) => pieces.some(({ key }) => key === 'state');
+  const oauth = hasState(search) || hasState(hash.slice(routeEnd));
+  const routeState = hasState(hash.slice(0, routeEnd));
 
-  // Keep the leading slash even if the parameters start immediately after it.
-  const root = fragment?.startsWith('/') ? '/' : '';
-  const body = fragment?.slice(root.length);
-  const parts = body?.split('&') ?? [];
-  // A second # starts parameters only if a name=value pair follows it before the next ? or #.
-  const [prefix, mark, params] = body?.split(/(\?|#(?=[^?#]*=))(.*)/s) ?? [];
-  const startsRouteQuery = () => {
-    if (!root) return !/[=&]/.test(prefix);
-    // A ? or # inside a sign-in value belongs to that value.
-    const keys = signInNames(parts);
-    return !prefix.split('&').some((part) => keys.includes(name(part)));
+  const clean = (pieces: typeof hash, localEnd = 0) => {
+    let out = '', dropped = '';
+    for (const [i, { mark, text, key }] of pieces.entries()) {
+      if (dropped && (mark !== '&' || !text)) continue;
+      if (SIGN_IN.includes(key) || (key === 'code' && (oauth || i < localEnd))) {
+        if (mark === '#/') out = mark;
+        dropped ||= mark;
+        continue;
+      }
+      out += (dropped === '#/' ? '' : dropped || mark) + text;
+      dropped = '';
+    }
+    return out;
   };
-  const separator = mark && startsRouteQuery() ? mark : '';
-  const route = separator ? root + prefix : root;
-  const hash = separator ? params.split('&') : parts;
-
-  const keys = signInNames(hash);
-  const clean = (prefix: string, parts: string[]) => {
-    const kept = parts.filter((part) => !keys.includes(name(part)));
-    if (kept.length === parts.length) return parts.length ? prefix + kept.join('&') : '';
-    while (kept.at(-1) === '') kept.pop();
-    const first = kept.findIndex(Boolean);
-    return first < 0 ? '' : prefix + kept.slice(first).join('&');
-  };
-  const head = path + clean('?', search);
-  if (route) return head + '#' + route + clean(separator, hash);
-  return head + clean('#' + separator, hash);
+  return path + clean(search) + clean(hash, routeState ? routeEnd : 0);
 }
