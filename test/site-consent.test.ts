@@ -569,6 +569,32 @@ test('a value with ? or # goes as a whole and state in the path does not count',
  ]) assert.equal(send('event', { url }).url, clean, url);
 });
 
+test('a sign-in parameter after a route in the fragment is removed', () => {
+ const send = beforeSend();
+ const cases = [
+  ['/#/callback#access_token=KEY&x=1', '/#/callback#x=1'],
+  ['/#/#access_token=KEY', '/#/'],
+  ['/#/a&access_token=KEY', '/#/a'],
+  ['/#/access_token=KEY', '/#/'],
+  ['/#/callback#%74oken_hash=A?B#C&x=%20', '/#/callback#x=%20'],
+  ['/#/a&access_token=A#B&x=1', '/#/a&x=1'],
+  ['/#/access_token=A?B', '/#/'],
+  ['/?state=ok#/callback#code=KEY', '/?state=ok#/callback'],
+  ['/?state=ok#/code=A?B', '/?state=ok#/'],
+  ['/#/a&code=A#B&state=ok', '/#/a&state=ok'],
+  ['/#/callback#code=SAVE10', '/#/callback#code=SAVE10'],
+  ['/#/a&state=IL?token=KEY', '/#/a&state=IL'],
+  ['/#/callback#step?token=KEY', '/#/callback#step'],
+  ['/#/r', '/#/r'],
+  ['/a?x=1#/r', '/a?x=1#/r'],
+  ['/#', '/#'],
+  ['/?', '/?'],
+  ['/docs/access_token=1', '/docs/access_token=1'],
+ ];
+ assert.deepEqual(cases.map(([url]) => send('event', { url, referrer: url })),
+  cases.map(([, clean]) => ({ url: clean, referrer: clean })));
+});
+
 test('a sign-in parameter that appears while the container is fetched holds the start back', () => {
  for (const answer of ['onload', 'onerror'] as const) {
   for (const withdraw of [false, true]) {
