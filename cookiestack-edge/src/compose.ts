@@ -2,9 +2,9 @@ import { themeCss, type Theme } from './theme.js';
 
 /** Path of the consent file on every host. A copy at the same path on the site's own server is the fallback when the Worker is bypassed. */
 export const CONSENT_PATH = '/_c/consent.js';
-/** Expires cookies no script can reach. Only the Worker answers it, so only the file it serves names it. */
+/** The Worker or Node server expires cookies no script can reach. */
 export const FORGET_PATH = '/_c/forget';
-/** Takes the decisions of an instance with a consent log. Like FORGET_PATH, only the file the Worker serves names it. */
+/** Takes the decisions of an instance with a consent log. */
 export const LOG_PATH = '/_c/log';
 export const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
@@ -70,8 +70,8 @@ document.addEventListener('astro:after-swap',add)}
  * The module reads its settings from the data block `visitor-prefs-config` while it starts. This puts ours first in <head> for that
  * moment and removes it again. The page can set `lang` and, without a log, `policyHref`. The file acts on `hosts` only; elsewhere
  * `?consent-preview` shows the banner with a stand-in container, no analytics, no log and a cookie of its own.
- * With `ownCookieBefore` the host's old cookie is folded into the shared one first. `forgetPath` is for the Worker: a copy on the
- * site's own server has nothing to answer it; the same holds for `log`.
+ * With `ownCookieBefore` the host's old cookie is folded into the shared one first. Only the Node server's fallback copy
+ * keeps `forgetPath` and `log` so the browser can retry when the server returns.
  */
 export function withSettings(code: string, settings?: object, hosts: readonly string[] = [], ownCookieBefore = false, forgetPath?: string, log?: { logPath: string; logVariants: Record<string, string> }): string {
   if (!settings) return code;
@@ -89,6 +89,6 @@ block.remove()})();
 `;
 }
 
-/** The file the Worker serves to a host: the one place for it, so that a comparison with the live file cannot differ from it. */
+/** The file the Worker or Node server serves to a host, also used to check the live file. */
 export const workerFile = (code: string, { settings, hosts, ownCookieBefore, log }: Pick<Entry, 'settings' | 'hosts' | 'ownCookieBefore' | 'log'>) =>
   withSettings(code, settings, hosts, ownCookieBefore, FORGET_PATH, log && { logPath: LOG_PATH, logVariants: log.variants });

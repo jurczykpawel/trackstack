@@ -22,7 +22,7 @@ Run the commands below in this directory after `npm ci` here and in the reposito
   { "schemaVersion": 1, "hosting": { "type": "files" }, "moduleVersion": "0.5.0" }
   ```
 
-  `cloudflare` is the Worker described here; `databaseId` is needed only with `consentLog`. `server` runs the same code on your own machine (`server/`): `deploy` writes `dist/server/` (`server.mjs`, `compose.yaml`) without a token, `build` writes only `hosts/`, the log is a SQLite file there, and `gtmPath` is rejected ([setup](../docs/client-setup.md#4a-path-c-your-own-server-with-docker)). `files` is any web server: `build` writes `hosts/<host>/_c/consent.js` for you to upload; `deploy`, `status` (without `--copies`) and the gateway commands are refused, publication from code publishes the Tag Manager containers only, and `gtmPath` and `consentLog` are rejected because they need a Worker. The older notation (`worker` and `account_id` at the top, `consentLog.databaseId`) still loads and means `cloudflare`; a file uses one of the two, not both.
+  `cloudflare` is the Worker described here; `databaseId` is needed only with `consentLog`. `server` runs the same code on your own machine (`server/`): `deploy` writes `dist/server/` (`server.mjs`, `compose.yaml`) without a token, `build` writes only `hosts/`, the log is a SQLite file there, and `gtmPath` is rejected ([setup](../docs/client-setup.md#4a-path-c-your-own-server-with-docker)). `files` is any web server: `build` writes `hosts/<host>/_c/consent.js` for you to upload; `deploy`, `status` (without `--copies`) and the gateway commands are refused, publication from code publishes the Tag Manager containers only, and `gtmPath` and `consentLog` are unavailable with static files. The older notation (`worker` and `account_id` at the top, `consentLog.databaseId`) still loads and means `cloudflare`; a file uses one of the two, not both.
 - `consent` holds the settings of a consent group (`tools`, `revision`, `cookie`, `policyHref`, `lang`, `translations`, `sgtmOrigins`; field meanings: `../packages/site-consent/README.md`; and `theme`, below). `sites` holds what differs between hosts.
 - A group is one decision of a visitor. Membership is an explicit list of hosts.
 - `sites[].ownCookieBefore: true`: the host kept a consent cookie for itself before the group got `cookie.domain`. The module reads the oldest cookie of its name, so the served file removes that old one before the module starts. Next to a shared cookie only what both accept stays (a refusal wins); a lone refusal of everything moves to the shared domain; a lone acceptance stays with the host. Do not remove the flag before `cookie.days` have passed.
@@ -63,7 +63,7 @@ All four fields are optional. Colours are `#rrggbb`; `radius` is the corner radi
 
 ## The site repository
 
-- `public/_c/consent.js`: what the Worker serves to this host, without `forgetPath` (the site's own server does not answer `/_c/forget`). For another layout use `--copy _c/consent.js` (a path inside the repository, also for `status --copies`).
+- `public/_c/consent.js` is the fallback copy for this host. With `server` it matches the live file byte for byte, including `forgetPath` and, when enabled, the consent log settings. With `cloudflare` or `files` the copy omits both. For another layout use `--copy _c/consent.js` (a path inside the repository, also for `status --copies`).
 - `src/trackstack.json`: what the site build computes its CSP from (`consentCspSources`): container, GTM path, tools, measurement server, Umami. It has no `tracking` and no other hosts, so it may live in a public repository.
 
 After changing a brand file run `sync`. Text only: `deploy` is enough, the copy refreshes at the next publication of the site. New tool or container: publish the site with the new CSP first, then `deploy` the Worker. Removing a tool is the other way round: `deploy` first, then the site.
@@ -71,17 +71,17 @@ After changing a brand file run `sync`. Text only: `deploy` is enough, the copy 
 ## How it works
 
 - `GET|HEAD https://<host>/_c/consent.js` returns the host's file. Headers: `content-type: text/javascript; charset=utf-8`, `cache-control: public, max-age=300`, `etag` (the version, plus a content fingerprint when settings are built in), `x-cookiestack: <version>`. `If-None-Match` with that tag returns 304.
-- `POST https://<host>/_c/forget?analytics&marketing` returns 204 with `Set-Cookie` headers expiring the measurement server's cookies of the refused categories (`analytics`: `FPID`, `FPLC`; `marketing`: `_gtmeec`): `Domain=<zone of the host>; Path=/; Secure; HttpOnly`, `cache-control: no-store`. Same site only (`Sec-Fetch-Site: same-origin`, or a matching `Origin` when that header is absent), otherwise 403. Only the file served by the Worker knows the path (`forgetPath`), so a copy on the site's server sends nothing. Needs module 0.4.3 or newer.
+- `POST https://<host>/_c/forget?analytics&marketing` returns 204 with `Set-Cookie` headers expiring the measurement server's cookies of the refused categories (`analytics`: `FPID`, `FPLC`; `marketing`: `_gtmeec`): `Domain=<zone of the host>; Path=/; Secure; HttpOnly`, `cache-control: no-store`. Same site only (`Sec-Fetch-Site: same-origin`, or a matching `Origin` when that header is absent), otherwise 403. Both the Worker and the Node server answer this request. Needs module 0.4.3 or newer.
 - Host outside the instance or another path: 404. Another method: 405.
 - Requests are not logged (observability and logpush off, no `console.*`). What a visitor chose is stored only with a [consent log](#consent-log).
-- When the Worker fails or the request limit is reached (fail open route), the request goes to the origin. The site keeps a **fallback copy** of `/_c/consent.js` there, so the banner keeps working in the copy's version.
+- When the Worker fails or the request limit is reached (fail open route), the request goes to the origin. The site keeps a **fallback copy** of `/_c/consent.js` there. With `server`, configure the proxy to serve that copy during outages. If the log and cookie removal requests get a 502 and local storage is available, the browser retries them on the next page load.
 
 ## The file with settings
 
 - A page loads only `<script src="/_c/consent.js">`. Its `visitor-prefs-config` block can set `lang`. It can also set `policyHref` when the file has no consent log. The style block and the settings link work as usual.
 - The file acts only on the hosts of its group and stays silent elsewhere.
 - Preview on another host (localhost, a deployment preview): add `?consent-preview` to the address. It shows the banner without Umami and the GTM path, with a stand-in container `GTM-PREVIEW` (Google answers it with an error after consent) and a separate cookie `<name>_preview`.
-- With `"hosting": { "type": "files" }`, upload the files from `dist/hosts/<host>/` to your own server. The measurement server's cookies are then not expired (only the Worker does that).
+- With `"hosting": { "type": "files" }`, upload the files from `dist/hosts/<host>/` to your own server. This mode cannot expire the measurement server's cookies.
 
 ## Versions are stored in the Worker
 

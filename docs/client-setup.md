@@ -170,14 +170,21 @@ npm run trackstack -- publish --instance "$INST"
 # or, the banner alone: (cd cookiestack-edge && npm run deploy -- --instance "$INST")
 ```
 
-Both write `$INST/dist/server/` (`server.mjs` and `compose.yaml`) and need no Cloudflare token; `consent-lock.json` and `consent-texts.json` are written as in path A, so commit them. `publish` exits with code 3 until your hosts answer with the new files. Copy the directory to the server and start it:
+Both commands write `$INST/dist/server/` without a Cloudflare token. Commit `consent-lock.json` and `consent-texts.json` as in path A. `publish` exits with code 3 until your hosts answer with the new files. On first install and every update, copy only the two release files. A local test may have left a database in the same directory.
 
 ```sh
-scp "$INST"/dist/server/* you@server:consent/
+scp "$INST/dist/server/server.mjs" "$INST/dist/server/compose.yaml" you@server:consent/
 ssh you@server 'cd consent && docker compose up -d --force-recreate'
 ```
 
-The container listens on `127.0.0.1:8790` only (another port: `PORT=…` in a `.env` file next to `compose.yaml`; a second instance on the same machine also needs its own `COMPOSE_PROJECT_NAME=…` there). Without Docker, `node server.mjs` (Node.js 26+) does the same; it reads `PORT`, `HOST` and `CONSENT_DB` (default: `consent.db` next to the file).
+The container listens on `127.0.0.1:8790` only. To change the port, set `PORT=…` in a `.env` file next to `compose.yaml`. A second instance on the same machine also needs its own `COMPOSE_PROJECT_NAME=…` there.
+
+**Without Docker** (Node.js 26+), run these commands from the release directory on the server. The defaults are `HOST=127.0.0.1`, `PORT=8790` and `consent.db` next to `server.mjs`. Set `CONSENT_DB` to keep the log outside the release directory. For an existing installation, use the path to its existing database on every restart.
+
+```sh
+mkdir -p -m 700 "$HOME/consent-data"
+CONSENT_DB="$HOME/consent-data/consent.db" node server.mjs
+```
 
 **Web server.** Pass `/_c/*` of every host to the container, keep the `Host` header and add the visitor's address as the last entry of `X-Forwarded-For`; the request limit of the log counts by it. Keep a copy of the host's banner file on the site (`npm run sync` in `cookiestack-edge`, or `dist/hosts/<host>/_c/consent.js` after `npm run build`) and serve it when the container does not answer. A choice sent meanwhile waits in the browser.
 
@@ -225,21 +232,39 @@ location @consent_copy {
 
 When Cloudflare or another proxy stands before your web server, set `CLIENT_IP_HEADER=cf-connecting-ip` (or that proxy's header) in `.env`; otherwise all visitors behind it share one limit.
 
-**After every change** to the instance: `check`, `publish` (or `deploy`), copy, `docker compose up -d --force-recreate`, then `status`, and commit. The log stays in its volume. `docker compose down -v` deletes it.
+**After every change** to the instance, run `check` and `publish` (or `deploy`). Copy only `server.mjs` and `compose.yaml` as above, refresh the fallback copy on each site and run `docker compose up -d --force-recreate` (or restart Node with the same `CONSENT_DB`). Then run `status` and commit. The Docker log database stays in its volume. `docker compose down -v` deletes it.
 
-**Backup and restore** of the log (the file holds what visitors chose: keep it private):
+**Backup and restore with Docker.** Keep the backup private. Run the following in the directory with `compose.yaml`. Each command restarts the service even if copying fails.
 
 ```sh
-docker compose stop && docker compose cp consent:/home/node/consent.db ./consent-backup.db; docker compose start
-# restore
-docker compose stop && docker compose run --rm --no-deps -v "$PWD:/backup:ro" consent cp /backup/consent-backup.db /home/node/consent.db; docker compose start
+(
+  trap 'docker compose start || exit 1' EXIT
+  docker compose stop && docker compose cp consent:/home/node/consent.db ./consent-backup.db
+)
 ```
 
-**A person asks for their data or its removal.** The `consentId` is in their consent cookie. On the server, in the same directory:
+Restore only when you mean to replace the current log with the backup.
 
 ```sh
-docker compose exec consent node server.mjs decisions <consentId>   # JSON, oldest first
-docker compose exec consent node server.mjs erase <consentId>       # removes, reads again, says how many
+(
+  trap 'docker compose start || exit 1' EXIT
+  docker compose stop &&
+    docker compose run --rm --no-deps -v "$PWD:/backup:ro" consent cp /backup/consent-backup.db /home/node/consent.db
+)
+```
+
+**A person asks for their data or its removal.** Replace `<consentId>` with the ID from their consent cookie. Run the requested command on the server in the release directory.
+
+```sh
+docker compose exec consent node server.mjs decisions '<consentId>'   # JSON, oldest first
+docker compose exec consent node server.mjs erase '<consentId>'       # removes, reads again, says how many
+```
+
+Without Docker, use the same database path as the running server.
+
+```sh
+CONSENT_DB="$HOME/consent-data/consent.db" node server.mjs decisions '<consentId>'
+CONSENT_DB="$HOME/consent-data/consent.db" node server.mjs erase '<consentId>'
 ```
 
 ## 5. Adding it to the page

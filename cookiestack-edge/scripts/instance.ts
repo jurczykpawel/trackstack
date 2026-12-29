@@ -7,7 +7,7 @@ import { getDomain } from 'tldts';
 import { z } from 'zod';
 import { trackingOf } from '../../gtm/lib.ts';
 import { consentRevision, generatedText, KNOWN_TOOLS, resolveSite, requirePolicyHref, type SiteConsentConfig } from '../../packages/site-consent/src/config.ts';
-import { CONSENT_PATH, withSettings, type Entry } from '../src/compose.ts';
+import { CONSENT_PATH, withSettings, workerFile, type Entry } from '../src/compose.ts';
 import { themeProblems } from '../src/theme.ts';
 import { CONSENT_TEXT_REVISION } from '../../packages/site-consent/src/text.ts';
 
@@ -367,9 +367,14 @@ export function loadInstance(dir: string, { compare = true, sameMeaning = false,
 
 export const moduleFile = (version: string) => readFileSync(join(KIT, 'versions', `${version}.txt`), 'utf8');
 
-/** What each host is served. */
-export const servedFiles = ({ entries }: Instance) =>
-  new Map(entries.map(({ host: name, version, settings, hosts, ownCookieBefore }) => [name, withSettings(moduleFile(version), settings, hosts, ownCookieBefore)]));
+/** Site copies for build, sync and status. A returning Node server answers the same paths as before the outage. */
+export function servedFiles({ instance, entries }: Instance) {
+  const server = hostingOf(instance).type === 'server';
+  return new Map(entries.map((entry) => {
+    const code = moduleFile(entry.version);
+    return [entry.host, server ? workerFile(code, entry) : withSettings(code, entry.settings, entry.hosts, entry.ownCookieBefore)];
+  }));
+}
 
 /** For your own server: the Worker's code with the entries and module versions in one file, and how to run it in Docker. */
 function writeServer({ dir, entries }: Instance) {

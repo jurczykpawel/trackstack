@@ -61,18 +61,21 @@ function serve(instance: Parameters<typeof createHandler>[0], limit: Parameters<
   const server = createServer(async (incoming, outgoing) => {
     try {
       if (incoming.url === '/healthz') { outgoing.end('ok'); return; }
+      const url = URL.parse(`https://${incoming.headers.host}${incoming.url}`);
+      if (!incoming.headers.host || !url || url.username || url.password) { outgoing.writeHead(400).end(); return; }
       const { body, whole } = await bodyOf(incoming);
       const headers = new Headers(incoming.headers as Record<string, string>);
       headers.set('cf-connecting-ip', addressOf(incoming, header));
       const method = incoming.method!;
-      const request = new Request(`https://${incoming.headers.host}${incoming.url}`, { method, headers, body: method === 'GET' || method === 'HEAD' ? null : body });
+      const request = new Request(url, { method, headers, body: method === 'GET' || method === 'HEAD' ? null : body });
       const answer = await handler.fetch!(request as never, env as never, context as never) as Response;
       outgoing.statusCode = answer.status;
       outgoing.setHeaders(answer.headers);
       if (!whole) outgoing.setHeader('connection', 'close');
       outgoing.end(Buffer.from(await answer.arrayBuffer()));
     } catch {
-      outgoing.writeHead(400).end();
+      // The browser keeps a decision for retry on 503 and drops it on 400.
+      outgoing.writeHead(503).end();
     }
   });
   server.requestTimeout = 10_000;
@@ -96,6 +99,7 @@ export async function run(instance: Parameters<typeof createHandler>[0], limit: 
   }
   // A command may run while the server writes: it waits for its turn.
   const db = new DatabaseSync(process.env.CONSENT_DB || join(import.meta.dirname, 'consent.db'), { timeout: 5000 });
+  db.exec('PRAGMA secure_delete = ON');
   for (const statement of SCHEMA) db.exec(statement);
   if (!command) return serve(instance, limit, db);
   const query: Query = async (sql) => db.prepare(sql).all(id);

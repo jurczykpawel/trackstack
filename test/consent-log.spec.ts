@@ -13,7 +13,7 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { decisionsOf, eraseDecisions, type Targets } from '../operations.ts';
 import { workerFile } from '../cookiestack-edge/src/compose.ts';
-import { deploy, loadInstance, textHashes } from '../cookiestack-edge/scripts/instance.ts';
+import { deploy, loadInstance, moduleFile, servedFiles, textHashes } from '../cookiestack-edge/scripts/instance.ts';
 
 const SITE = 'https://www.example.org';
 const OLD = 'We use cookies for statistics, only if you agree.';
@@ -145,6 +145,47 @@ async function oneWithdrawalWithOldText() {
   const last = rows()[1]!;
   expect([last.purposes, last.consentId, text(last)]).toEqual([[], rows()[0]!.consentId, OLD]);
 }
+
+test('a refusal on the fallback copy reaches the log when the server is back', async () => {
+  const file = join(instance, 'instance.json'), brand = join(instance, 'brands/example.json');
+  const config = JSON.parse(readFileSync(file, 'utf8'));
+  writeFileSync(file, JSON.stringify({ ...config, moduleVersion: '0.5.0', hosting: { type: 'server' }, consentLog: {} }));
+  const example = JSON.parse(readFileSync(brand, 'utf8'));
+  delete example.groups[0].sites[0].gtmPath;
+  writeFileSync(brand, JSON.stringify(example));
+  const loaded = await publish({ translations: own(OLD) });
+  const entry = loaded.entries.find(({ host }) => host === 'www.example.org')!;
+  settings = {};
+  script = servedFiles(loaded).get(entry.host)!;
+  route = 502;
+  const { context, page, consent } = await visitor();
+  const forgotten: number[] = [];
+  await context.addCookies([{ name: 'FPID', value: 'old', domain: '.example.org', path: '/', httpOnly: true, secure: true }]);
+  const hasCookie = async () => (await context.cookies()).some(({ name }) => name === 'FPID');
+  await page.route('**/_c/forget?analytics&marketing', async (intercept) => {
+    const status = route === 204 ? 204 : 502;
+    if (intercept.request().method() === 'POST') forgotten.push(status);
+    await intercept.fulfill({ status, headers: status === 204 ? { 'set-cookie': 'FPID=; Max-Age=0; Domain=example.org; Path=/; Secure; HttpOnly' } : {} });
+  });
+  await page.goto(SITE);
+  await button(page, 'Reject all').click();
+  await expect.poll(consent).toEqual(['necessary']);
+  const pending = await queue(page);
+  expect(pending).toHaveLength(1);
+  await expect.poll(() => delivered).toEqual(pending);
+  await page.waitForLoadState('networkidle');
+  expect([stored.size, forgotten, await hasCookie()]).toEqual([0, [502], true]);
+
+  script = workerFile(moduleFile(entry.version), entry);
+  route = 204;
+  await page.reload({ waitUntil: 'networkidle' });
+  expect(rows()).toEqual(pending);
+  expect(delivered).toEqual([pending[0], pending[0]]);
+  expect(rows()[0]).toMatchObject({ action: 'first', purposes: [], variant: entry.log!.variants.en });
+  expect(await queue(page)).toEqual([]);
+  expect([forgotten, await hasCookie(), hits]).toEqual([[502, 204], false, 0]);
+  await context.close();
+});
 
 test('a: withdrawal without network is stored once, with the old text, after the network is back', async () => {
   const { context, page, consent } = await visitor();

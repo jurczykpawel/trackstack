@@ -5,9 +5,12 @@ import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { deploy, loadInstance, type Instance } from '../scripts/instance';
+import { build, deploy, loadInstance, type Instance } from '../scripts/instance';
+import { outdated, sync } from '../scripts/sync';
 import { limiter } from '../server/server';
+import { withSettings } from '../src/compose';
 import { createHandler } from '../src/handler';
 import { FILES } from '../src/versions';
 
@@ -129,6 +132,64 @@ describe('against the Worker', () => {
     expect((await send(port, '/healthz')).body).toBe('ok');
     expect(output()).not.toMatch(/198\.51\.100|00000000-0000|_c\//);
   });
+});
+
+it('the copy for a server host is the file the server serves', async () => {
+  const { port } = await start();
+  const live = await send(port, '/_c/consent.js');
+  expect(live.status).toBe(200);
+  const { version, settings, hosts, ownCookieBefore } = loaded.entries.find(({ host }) => host === HOST)!;
+  const plain = withSettings(FILES[version]!, settings, hosts, ownCookieBefore);
+  const repo = mkdtempSync(join(tmpdir(), 'copies-'));
+  cpSync(join(loaded.dir, 'brands'), join(repo, 'brands'), { recursive: true });
+  const copy = join(repo, 'public/_c/consent.js');
+  for (const hosting of [
+    { type: 'cloudflare', worker: 'example-consent', account_id: '0'.repeat(32), databaseId: ID },
+    { type: 'files' },
+    { type: 'server' },
+  ] as const) {
+    const config = { ...loaded.instance, hosting, consentLog: hosting.type === 'files' ? undefined : {} };
+    writeFileSync(join(repo, 'instance.json'), JSON.stringify(config));
+    const client = loadInstance(repo);
+    if (hosting.type === 'server') expect.soft(outdated(client, HOST, repo)).toEqual(['public/_c/consent.js']);
+    build(client, join(repo, 'dist'));
+    sync(client, HOST, repo);
+    const expected = hosting.type === 'server' ? live.body : plain;
+    expect.soft(readFileSync(copy, 'utf8') === expected, hosting.type + ' sync').toBe(true);
+    expect.soft(readFileSync(join(repo, 'dist/hosts', HOST, '_c/consent.js'), 'utf8') === expected, hosting.type + ' build').toBe(true);
+    expect(outdated(client, HOST, repo)).toEqual([]);
+  }
+});
+
+it('an unexpected failure answers 503, a broken address 400', async () => {
+  const { port } = await start();
+  expect((await log(port, decision(), { headers: { host: 'shop.example.org:bad' } })).status).toBe(400);
+  // Fail while converting a valid POST to a Fetch request, before the log can handle errors itself.
+  const fail = 'globalThis.Request = class { constructor() { throw new Error() } }';
+  const broken = await start(undefined, { NODE_OPTIONS: '--import=data:text/javascript,' + encodeURIComponent(fail) });
+  expect((await log(broken.port)).status).toBe(503);
+});
+
+it('an erased person is gone from the database file', async () => {
+  const { port, database } = await start();
+  expect((await log(port, decision({ eventId: OTHER }))).status).toBe(204);
+  expect(readFileSync(database).includes(ID)).toBe(true);
+  const result = spawnSync(process.execPath, [server, 'erase', ID], { env: { ...process.env, CONSENT_DB: database } });
+  expect(result.stdout.toString()).toBe('removed: 1\n');
+  expect(readFileSync(database).includes(ID)).toBe(false);
+});
+
+it('expired decisions leave no identifier in the database file', async () => {
+  const first = await start();
+  expect((await log(first.port)).status).toBe(204);
+  await first.stop();
+  const db = new DatabaseSync(first.database);
+  db.exec('UPDATE decisions SET received = 0');
+  db.close();
+  expect(readFileSync(first.database).includes(ID)).toBe(true);
+  const again = await start(first.database);
+  expect((await send(again.port, '/_c/consent.js')).status).toBe(200);
+  await vi.waitFor(() => expect(readFileSync(first.database).includes(ID)).toBe(false));
 });
 
 it('a decision survives a restart of the server', async () => {
