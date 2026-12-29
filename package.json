@@ -13,7 +13,7 @@
   },
   "scripts": {
     "build": "tsx scripts/build.ts",
-    "test": "tsx --test test/*.test.ts",
+    "test": "tsx --test --test-global-setup=test/temp-dir.mjs test/*.test.ts",
     "typecheck": "tsc --noEmit",
     "pretest:browser": "npm run build",
     "test:browser": "playwright test",
