@@ -177,7 +177,7 @@ scp "$INST"/dist/server/* you@server:consent/
 ssh you@server 'cd consent && docker compose up -d --force-recreate'
 ```
 
-The container listens on `127.0.0.1:8790` only (another port: `PORT=…` in a `.env` file next to `compose.yaml`). Without Docker, `node server.mjs` (Node.js 26+) does the same; it reads `PORT`, `HOST` and `CONSENT_DB` (default: `consent.db` next to the file).
+The container listens on `127.0.0.1:8790` only (another port: `PORT=…` in a `.env` file next to `compose.yaml`; a second instance on the same machine also needs its own `COMPOSE_PROJECT_NAME=…` there). Without Docker, `node server.mjs` (Node.js 26+) does the same; it reads `PORT`, `HOST` and `CONSENT_DB` (default: `consent.db` next to the file).
 
 **Web server.** Pass `/_c/*` of every host to the container, keep the `Host` header and add the visitor's address as the last entry of `X-Forwarded-For`; the request limit of the log counts by it. Keep a copy of the host's banner file on the site (`npm run sync` in `cookiestack-edge`, or `dist/hosts/<host>/_c/consent.js` after `npm run build`) and serve it when the container does not answer. A choice sent meanwhile waits in the browser.
 
