@@ -230,7 +230,7 @@ location @consent_copy {
 }
 ```
 
-When Cloudflare or another proxy stands before your web server, set `CLIENT_IP_HEADER=cf-connecting-ip` (or that proxy's header) in `.env`; otherwise all visitors behind it share one limit.
+When Cloudflare or another proxy stands before your web server, set `CLIENT_IP_HEADER=cf-connecting-ip` (or that proxy's header) in `.env`; otherwise all visitors behind it share one limit. Set it only when your server accepts traffic from that proxy alone, because anyone else can write the header themselves.
 
 **After every change** to the instance, run `check` and `publish` (or `deploy`). Copy only `server.mjs` and `compose.yaml` as above, refresh the fallback copy on each site and run `docker compose up -d --force-recreate` (or restart Node with the same `CONSENT_DB`). Then run `status` and commit. The Docker log database stays in its volume. `docker compose down -v` deletes it.
 
@@ -243,7 +243,7 @@ When Cloudflare or another proxy stands before your web server, set `CLIENT_IP_H
 )
 ```
 
-Restore only when you mean to replace the current log with the backup.
+Restore only when you mean to replace the current log with the backup. It also brings back people erased after the backup was made, so erase them again.
 
 ```sh
 (
