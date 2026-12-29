@@ -391,7 +391,7 @@ function writeServer({ dir, entries }: Instance) {
   writeFileSync(join(out, 'compose.yaml'), COMPOSE);
 }
 
-const COMPOSE = `# Written by TrackStack. After a new copy of this directory: docker compose up -d --force-recreate
+const COMPOSE = `# Written by TrackStack. After a new server.mjs or compose.yaml: docker compose up -d --force-recreate
 name: trackstack-consent
 services:
   consent:
@@ -422,7 +422,7 @@ volumes:
 
 /** What to do with `dist/server/` of the instance in `dir`. */
 export const serverSteps = (dir: string) => [
-  `copy ${join(dir, 'dist', 'server')} to your server`,
+  `copy server.mjs and compose.yaml (only these two) from ${join(dir, 'dist', 'server')} to your server`,
   'there, in that directory: docker compose up -d --force-recreate',
   'have your web server pass /_c/* of every host to 127.0.0.1:8790 (docs/client-setup.md, path C)',
   'then run status',
