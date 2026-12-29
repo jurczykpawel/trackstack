@@ -29,6 +29,7 @@ const browser = (opts: { cookie?: string; stored?: string; host?: string; lang?:
  const sent: { url: string; method?: string; keepalive?: boolean; scripts: number }[] = [];
  if (opts.owed) store.set('ex_consent_forget', '1');
  const document = {
+  referrer: '',
   documentElement: { lang: opts.lang ?? 'en' },
   get cookie() { return opts.cookie ?? ''; },
   set cookie(v: string) { writes.push(v); },
@@ -39,12 +40,12 @@ const browser = (opts: { cookie?: string; stored?: string; host?: string; lang?:
  const window = {
   document, dataLayer: [] as unknown[],
   google_tag_manager: Object.fromEntries((opts.running ?? []).map((id) => [id, {}])),
-  location: { hostname: opts.host ?? 'www.example.org', protocol: 'https:', reload: () => { reloads.push(appended.length); } },
+  location: { href: 'https://www.example.org/', hostname: opts.host ?? 'www.example.org', protocol: 'https:', reload: () => { reloads.push(appended.length); } },
   localStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); }, removeItem: (k: string) => { store.delete(k); } },
   fbq: (...a: unknown[]) => { calls.push(['fbq', ...a]); },
   ttq: { grantConsent: () => { calls.push(['ttq', 'grant']); }, revokeConsent: () => { calls.push(['ttq', 'revoke']); } },
   setTimeout: (fn: () => void, ms: number) => timers.push({ fn, ms, cleared: false }) - 1,
-  clearTimeout: (id: number) => { timers[id].cleared = true; },
+  clearTimeout: (id?: number) => { const timer = timers[id!]; if (timer) timer.cleared = true; },
   addEventListener: (type: string, fn: (event: unknown) => void) => { if (type === 'click') clicks.push(fn); },
   fetch: async (url: string, init: { method?: string; keepalive?: boolean }) => { sent.push({ url, method: init.method, keepalive: init.keepalive, scripts: appended.length }); if (!opts.answer && opts.answer !== undefined) throw new Error('offline'); return { status: opts.answer ?? 204 }; },
   dispatchEvent: (event: Event) => { signals.push({ type: event.type, layer: window.dataLayer.length, flag: (window as { visitorPrefsGtm?: boolean }).visitorPrefsGtm }); return true; },
@@ -437,4 +438,108 @@ test('without the path from the Worker nothing is sent or remembered', async () 
  page.change(['necessary'], ['analytics']);
  await settled();
  assert.deepEqual([urls(b), owes(b)], [[], false]);
+});
+
+type BeforeSend = (type: string, payload: unknown) => any;
+/** The function Umami calls before it sends: found the way Umami finds it, by the name in `data-before-send`. */
+const beforeSend = () => {
+ const b = browser();
+ consent(b).start();
+ const name = b.appended[0].dataset.beforeSend;
+ return (b.window as unknown as Record<string, BeforeSend>)[name];
+};
+
+test('Umami gets the address and the referrer without sign-in parameters', () => {
+ const send = beforeSend();
+ for (const [from, to] of [
+  ['https://app.example.org/#access_token=aaa&refresh_token=bbb&type=recovery', 'https://app.example.org/#type=recovery'],
+  ['/?access_token=aaa', '/'],
+  ['/a?utm_source=x&id_token=aaa&utm_medium=%20y#waitlist', '/a?utm_source=x&utm_medium=%20y#waitlist'],
+  ['/a?Token_Hash=aaa#waitlist', '/a#waitlist'],
+  ['/a?provider_token=aaa&utm=1', '/a?utm=1'],
+  ['/a?token=aaa&', '/a'],
+  ['/#/login?access_token=aaa', '/#/login'],
+  ['/?x=1#provider_refresh_token=aaa', '/?x=1'],
+  ['/cb?code=aaa&state=bbb&iss=c', '/cb?state=bbb&iss=c'],
+  ['/cb?state=bbb#code=aaa', '/cb?state=bbb'],
+ ]) assert.deepEqual(send('event', { url: from, referrer: from, title: 't' }), { url: to, referrer: to, title: 't' }, from);
+});
+
+test('the address stays as it is when it holds no sign-in parameter', () => {
+ const send = beforeSend();
+ for (const url of ['/shop?code=SAVE10&utm_source=a+b#waitlist', '/?mytoken=1&token_type=bearer&tokens=2', '/#token', '/docs/access_token=1', '/?&a=1&&b#', '']) {
+  assert.deepEqual(send('event', { url, referrer: url }), { url, referrer: url });
+ }
+ assert.deepEqual(send('identify', { id: 'u' }), { id: 'u' });
+ assert.deepEqual(send('event', { url: 7, referrer: null }), { url: 7, referrer: null });
+ assert.equal(send('event', undefined), undefined);
+});
+
+/** A page whose address holds a sign-in parameter until the application removes it. */
+const arriving = () => {
+ const b = browser();
+ b.window.location.href = 'https://www.example.org/#access_token=aaa';
+ return b;
+};
+const tick = (b: ReturnType<typeof browser>) => {
+ for (const timer of b.pending()) { timer.cleared = true; timer.fn(); }
+};
+
+test('GTM waits until the sign-in parameter is gone from the address and starts once', () => {
+ const b = arriving();
+ const d = decide(b, []);
+ d.first(['necessary', 'analytics']);
+ d.give(['necessary', 'analytics', 'marketing'], ['marketing']);
+ assert.deepEqual(b.pending().map((t) => t.ms), [500], 'one wait, also after a second decision');
+ tick(b);
+ assert.equal(b.loaded().length, 0);
+ assert.equal((b.window as { visitorPrefsGtm?: boolean }).visitorPrefsGtm, undefined);
+ assert.deepEqual(b.signals, []);
+ assert.equal(b.window.dataLayer.some((e) => (e as { event?: string }).event === 'gtm.js'), false);
+ assert.equal(b.window.location.href, 'https://www.example.org/#access_token=aaa', 'the address is the application\'s to change');
+ assert.equal(b.reloads.length, 0);
+ b.window.location.href = 'https://www.example.org/';
+ tick(b);
+ assert.equal(b.loaded().length, 1);
+ assert.equal(b.signals.length, 1);
+ assert.equal(b.pending().length, 0);
+});
+
+test('a withdrawal while GTM waits keeps it away', () => {
+ const b = arriving();
+ const d = decide(b, []);
+ d.first(['necessary', 'analytics']);
+ d.give(['necessary'], ['analytics']);
+ assert.equal(b.pending().length, 0);
+ b.window.location.href = 'https://www.example.org/';
+ tick(b);
+ assert.equal(b.loaded().length, 0);
+ d.give(['necessary', 'analytics'], ['analytics']);
+ assert.equal(b.loaded().length, 1, 'consent given again starts it');
+});
+
+test('the tags see the previous address without sign-in parameters', () => {
+ const previous = 'https://www.example.org/?token_hash=aaa&utm=1';
+ const from = (referrer: string, override: PropertyDescriptor = {}) => {
+  const b = browser();
+  Object.defineProperty(b.window.document, 'referrer', { value: referrer, configurable: true, ...override });
+  const d = decide(b, []);
+  return { b, d, referrer: () => b.window.document.referrer };
+ };
+ const signedIn = from(previous);
+ signedIn.d.first(['necessary']);
+ assert.equal(signedIn.referrer(), previous, 'left alone while no tag runs');
+ signedIn.d.give(['necessary', 'analytics'], ['analytics']);
+ assert.equal(signedIn.referrer(), 'https://www.example.org/?utm=1');
+ assert.equal(signedIn.b.loaded().length, 1, 'without a wait, so the page view counts');
+
+ const clean = from('https://www.example.org/?utm=1');
+ const before = Object.getOwnPropertyDescriptor(clean.b.window.document, 'referrer');
+ clean.d.first(['necessary', 'analytics']);
+ assert.deepEqual(Object.getOwnPropertyDescriptor(clean.b.window.document, 'referrer'), before);
+
+ const locked = from(previous, { configurable: false });
+ locked.d.first(['necessary', 'analytics']);
+ assert.equal(locked.b.loaded().length, 0, 'no GTM when the address cannot be covered');
+ assert.deepEqual(locked.b.signals, []);
 });

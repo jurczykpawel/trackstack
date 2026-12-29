@@ -1,4 +1,5 @@
 import type { CookieConsentConfig, CookieValue } from 'vanilla-cookieconsent';
+import { withoutSignIn } from './address.js';
 import { consentCategories, consentModeUpdate, cookieConsentOptions, cookieDomain, type ResolvedSite } from './config.js';
 import { createLog } from './log.js';
 import { langKey } from './text.js';
@@ -12,12 +13,16 @@ type Page = Window & {
   ttq?: { grantConsent?: () => void; revokeConsent?: () => void };
   /** Set by gtm.js, one entry per running container. */
   google_tag_manager?: Record<string, unknown>;
+  /** Umami calls it by name before it sends (`data-before-send`, Umami 2.18+). */
+  visitorPrefsAddress?: (type: string, payload?: Record<string, unknown>) => unknown;
 };
 type Saved = Pick<CookieValue, 'categories' | 'consentId' | 'expirationTime'>;
 type Decision = { cookie: CookieValue; changedCategories?: string[] };
 
 /** How long the page's own gateway path may take before the container comes from Google instead. */
 const GTM_PATH_TIMEOUT_MS = 3000;
+/** How often GTM looks again while the address still holds a sign-in parameter. */
+const ADDRESS_CHECK_MS = 500;
 
 export function createConsent(site: ResolvedSite, page: Page) {
   const { cookie, forgetPath, gtmId, gtmPath, sourceBrand, umami } = site;
@@ -25,6 +30,7 @@ export function createConsent(site: ResolvedSite, page: Page) {
   const { hostname, protocol } = page.location;
   const { shared, domain } = cookieDomain(site, hostname);
   let gtmRequested = false;
+  let addressWait: number | undefined;
   const log = createLog(site, page);
   let shownLang = ''; // of the text the visitor is shown
 
@@ -40,9 +46,17 @@ export function createConsent(site: ResolvedSite, page: Page) {
       log.send();
     }
     if (umami) {
+      page.visitorPrefsAddress = (_type, payload) => {
+        for (const key of ['url', 'referrer']) {
+          const address = payload?.[key];
+          if (typeof address === 'string') payload![key] = withoutSignIn(address);
+        }
+        return payload;
+      };
       const script = Object.assign(document.createElement('script'), { defer: true, src: umami.src });
       script.dataset.websiteId = umami.websiteId;
       script.dataset.domains = umami.domains ?? hostname;
+      script.dataset.beforeSend = 'visitorPrefsAddress';
       document.head.appendChild(script);
     }
     if (!site.tools.length) return;
@@ -76,8 +90,23 @@ export function createConsent(site: ResolvedSite, page: Page) {
     };
     document.head.appendChild(preload);
   };
+  const stopWaiting = () => {
+    page.clearTimeout(addressWait);
+    addressWait = undefined;
+  };
+  /** GTM's tags send the address as it is, and only the application may change it: GTM starts once the application has. */
   const loadGtm = () => {
     if (!gtmId || gtmRequested) return;
+    stopWaiting();
+    if (withoutSignIn(page.location.href) !== page.location.href) {
+      addressWait = page.setTimeout(loadGtm, ADDRESS_CHECK_MS);
+      return;
+    }
+    // Tags also send the previous address, which can no longer be changed: this page view gets a copy without the parameters.
+    const previous = withoutSignIn(document.referrer);
+    if (previous !== document.referrer) try {
+      Object.defineProperty(document, 'referrer', { value: previous, configurable: true });
+    } catch { return; } // no GTM rather than one that sends the key
     gtmRequested = true;
     page.dataLayer?.push({ 'gtm.start': Date.now(), event: 'gtm.js' });
     // The signal for a page that holds its own events until GTM runs (see README): the flag first, for scripts that start later.
@@ -122,6 +151,7 @@ export function createConsent(site: ResolvedSite, page: Page) {
     (page.dataLayer ??= []).push({ event: 'cookieconsent_change', cookie_categories: categories, ...(sourceBrand && { source_brand: sourceBrand }) });
     forget(categories);
     if (categories.some((category) => category !== 'necessary')) loadGtm();
+    else stopWaiting();
   };
 
   /**
