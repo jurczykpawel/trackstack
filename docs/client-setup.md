@@ -31,7 +31,7 @@ echo 'trackstack/dist/' >> "$SITE_REPO/.gitignore"
 
 | Field | Value |
 |---|---|
-| `hosting` | path A: `{ "type": "cloudflare", "worker": "mybrand-consent", "account_id": "…" }` (`worker`: lowercase letters, digits, `-`; `account_id`: Account ID from the Cloudflare dashboard). Path B: `{ "type": "files" }` |
+| `hosting` | path A: `{ "type": "cloudflare", "worker": "mybrand-consent", "account_id": "…" }` (`worker`: lowercase letters, digits, `-`; `account_id`: Account ID from the Cloudflare dashboard). Path B: `{ "type": "files" }`. Path C: `{ "type": "server" }` |
 | `moduleVersion` | the newest version in `cookiestack-edge/versions/` |
 | `sgtmOrigins` | `["https://t.your-domain"]` or `[]` |
 | `umamiSrc` | address of your Umami `script.js`; without Umami remove this field and every `umami` in the brand file |
@@ -157,6 +157,90 @@ curl -sS https://example.org/_c/consent.js | cmp - "$INST/dist/hosts/example.org
 After **every** change to the instance: `check`, `build`, upload to all hosts, `cmp`, commit. Here `build` is the publication, so it (and `sync`) is what the [license](../README.md#license) limits.
 
 `deploy` and `status` of `cookiestack-edge` refuse `"type": "files"` (`npm run trackstack -- publish` publishes the containers, builds the files and checks the hosts). `build` does not write `consent-lock.json`, so `check` **will not notice** a new host without a raised revision. Follow the rule in step 8 yourself. The same applies when moving from path B to A: the first `deploy` knows nothing about earlier publications.
+
+## 4a. Path C: your own server with Docker
+
+For a site that stands behind Caddy, nginx or another web server on a machine you control. You get what path A gives (the banner from your own domain, removal of the measurement server's cookies after a refusal, the [consent log](../cookiestack-edge/README.md#consent-log)), without Cloudflare. `gtmPath` is path A only.
+
+Set `"hosting": { "type": "server" }` in `instance.json`, remove every `gtmPath` from the brand file, add `"consentLog": {}` if you want the log, and publish:
+
+```sh
+cd "$KIT"
+npm run trackstack -- publish --instance "$INST"
+# or, the banner alone: (cd cookiestack-edge && npm run deploy -- --instance "$INST")
+```
+
+Both write `$INST/dist/server/` (`server.mjs` and `compose.yaml`) and need no Cloudflare token; `consent-lock.json` and `consent-texts.json` are written as in path A, so commit them. `publish` exits with code 3 until your hosts answer with the new files. Copy the directory to the server and start it:
+
+```sh
+scp "$INST"/dist/server/* you@server:consent/
+ssh you@server 'cd consent && docker compose up -d --force-recreate'
+```
+
+The container listens on `127.0.0.1:8790` only (another port: `PORT=…` in a `.env` file next to `compose.yaml`). Without Docker, `node server.mjs` (Node.js 26+) does the same; it reads `PORT`, `HOST` and `CONSENT_DB` (default: `consent.db` next to the file).
+
+**Web server.** Pass `/_c/*` of every host to the container, keep the `Host` header and add the visitor's address as the last entry of `X-Forwarded-For`; the request limit of the log counts by it. Keep a copy of the host's banner file on the site (`npm run sync` in `cookiestack-edge`, or `dist/hosts/<host>/_c/consent.js` after `npm run build`) and serve it when the container does not answer. A choice sent meanwhile waits in the browser.
+
+Caddy (it keeps `Host` and sets `X-Forwarded-For` by itself; `/srv/shop` is the site, with the copy in `/srv/shop/_c/consent.js`):
+
+```caddy
+shop.example.org {
+	root * /srv/shop
+	handle /_c/* {
+		reverse_proxy 127.0.0.1:8790
+	}
+	handle {
+		file_server
+	}
+	handle_errors 502 503 504 {
+		@copy path /_c/consent.js
+		handle @copy {
+			file_server {
+				status 200
+			}
+		}
+	}
+}
+```
+
+nginx, inside the `server` block of the host:
+
+```nginx
+location /_c/ {
+    proxy_pass http://127.0.0.1:8790;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+}
+location = /_c/consent.js {
+    proxy_pass http://127.0.0.1:8790;
+    proxy_set_header Host $host;
+    error_page 502 503 504 = @consent_copy;
+}
+location @consent_copy {
+    root /srv/shop;
+    add_header Cache-Control "public, max-age=300";
+    try_files /_c/consent.js =502;
+}
+```
+
+When Cloudflare or another proxy stands before your web server, set `CLIENT_IP_HEADER=cf-connecting-ip` (or that proxy's header) in `.env`; otherwise all visitors behind it share one limit.
+
+**After every change** to the instance: `check`, `publish` (or `deploy`), copy, `docker compose up -d --force-recreate`, then `status`, and commit. The log stays in its volume. `docker compose down -v` deletes it.
+
+**Backup and restore** of the log (the file holds what visitors chose: keep it private):
+
+```sh
+docker compose stop && docker compose cp consent:/home/node/consent.db ./consent-backup.db; docker compose start
+# restore
+docker compose stop && docker compose run --rm --no-deps -v "$PWD:/backup:ro" consent cp /backup/consent-backup.db /home/node/consent.db; docker compose start
+```
+
+**A person asks for their data or its removal.** The `consentId` is in their consent cookie. On the server, in the same directory:
+
+```sh
+docker compose exec consent node server.mjs decisions <consentId>   # JSON, oldest first
+docker compose exec consent node server.mjs erase <consentId>       # removes, reads again, says how many
+```
 
 ## 5. Adding it to the page
 

@@ -5,7 +5,7 @@ import { parseArgs } from 'node:util';
 import { admit, contentOf, filesOf } from '../../licensing/limit.ts';
 import { CONSENT_PATH } from '../src/compose.ts';
 import { failOpen } from './fail-open.mjs';
-import { build, deploy, hostingOf, loadInstance, moduleFile, workerOf } from './instance.ts';
+import { build, deploy, hostingOf, loadInstance, moduleFile, serverSteps, workerOf } from './instance.ts';
 import { reportStatus } from './status.mjs';
 import { outdated, sync } from './sync.ts';
 
@@ -30,12 +30,13 @@ async function main() {
   // `status` compares what is live, so a change not yet allowed out does not stop it.
   const loaded = loadInstance(from(values.instance), { compare: command !== 'status', sameMeaning: values['same-meaning'] });
   const out = join(loaded.dir, 'dist');
-  // Neither has anything to do without a Worker; `status --copies` reads files only.
-  if (command === 'deploy' || (command === 'status' && !values.copies)) workerOf(loaded.instance);
+  const { type } = hostingOf(loaded.instance);
+  // Plain files have nothing to deploy or ask; `status --copies` reads files only.
+  if (type !== 'server' && (command === 'deploy' || (command === 'status' && !values.copies))) workerOf(loaded.instance);
 
   const admitted = () => admit(loaded.dir, contentOf(filesOf(loaded.dir)), { write: true });
   // Without a Worker the files of `build` or `sync` are what gets uploaded, so those are the publication.
-  if ((command === 'build' || command === 'sync') && hostingOf(loaded.instance).type === 'files') await admitted();
+  if ((command === 'build' || command === 'sync') && type === 'files') await admitted();
 
   if (command === 'check') for (const warning of loaded.warnings) console.warn(`warning: ${warning}`);
   if (command === 'check') console.log(`ok: ${loaded.entries.length} hosts`);
@@ -57,13 +58,14 @@ async function main() {
     // Asked first: routes deployed without the second step would stay fail closed.
     const contentOnly = values['content-only'];
     const token = process.env.CLOUDFLARE_API_TOKEN;
-    if (!token) throw new Error('CLOUDFLARE_API_TOKEN is not set');
+    if (type !== 'server' && !token) throw new Error('CLOUDFLARE_API_TOKEN is not set');
     await admitted();
     await deploy(loaded, async (config) => {
       const deployed = spawnSync('npx', ['wrangler', 'deploy', '--config', join(out, 'wrangler.jsonc')], { cwd: resolve(import.meta.dirname, '..'), stdio: 'inherit' });
       if (deployed.status !== 0) throw new Error('wrangler deploy failed');
-      if (!contentOnly) await failOpen(config, token);
+      if (!contentOnly) await failOpen(config, token!);
     }, { contentOnly });
+    if (type === 'server') console.log(serverSteps(loaded.dir).join('\n'));
   }
 }
 

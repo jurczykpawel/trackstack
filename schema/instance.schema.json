@@ -55,6 +55,20 @@
             "type"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "server",
+              "description": "Your own server with Node.js or Docker, behind your web server."
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
         }
       ]
     },
@@ -93,7 +107,7 @@
       }
     },
     "consentLog": {
-      "description": "Keeps every decision in a D1 database of your Cloudflare account.",
+      "description": "Keeps every decision in your own database: D1 of your Cloudflare account, or a file on your server.",
       "type": "object",
       "properties": {
         "databaseId": {

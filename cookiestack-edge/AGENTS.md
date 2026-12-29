@@ -16,6 +16,7 @@ Cloudflare Worker that serves the consent module (`site-consent`) from the site'
 
 - Deploy only with the instance owner's approval; keep `CLOUDFLARE_API_TOKEN` in the environment only.
 - Deploy with `npm run deploy`, never `wrangler deploy` alone: it resets the routes to fail closed.
+- `server/` runs the same handler on a plain server; it writes out nothing about a request either.
 - No brand names or hosts in the code (tested): all data lives in the instance, so every user runs the same code.
 - A version in `versions/` is immutable: `add-version` refuses to overwrite it with other content. `src/versions.ts` is generated.
 - Never log requests (visitor data): no `console.*` in the Worker, observability and logpush off.

@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { build, deploy, hostingOf, instanceFile, loadInstance, moduleFile, servedFiles, workerOf, type Instance, type WorkerConfig } from './cookiestack-edge/scripts/instance.ts';
 import { CONSENT_PATH, UUID, workerFile, type Entry } from './cookiestack-edge/src/compose.ts';
+import { erase, select, type Decision } from './cookiestack-edge/src/person.ts';
 import { requirePolicyHref, resolveSite, type SiteConsentConfig } from './packages/site-consent/src/config.ts';
 import { CONSENT_TEXT_REVISION, consentTranslation } from './packages/site-consent/src/text.ts';
 import { cloudflare, ensureRoutes, inspectRoutes, json } from './cloudflare.ts';
@@ -213,8 +214,8 @@ export function publish(dir: string, targets: Targets, { author, sameMeaning, re
     const missing = unfilled(files).map(({ name, path, field }) => `${name}: ${path[0]}[${path[1]}]${path.length > 2 ? `.${path[2]}[${path[3]}]` : ''}.${field}`);
     if (missing.length) fail(`Still "new": ${missing.join(', ')}. Write the ids there, or run \`npm run trackstack -- publish\`, which makes them.`);
     const { loaded, brands, creates } = load(dir, files, { sameMeaning: snapshot ? snapshot.sameMeaning : sameMeaning });
-    // Files are uploaded by hand: only the containers are published.
-    const banner = loaded.entries.length > 0 && hostingOf(loaded.instance).type === 'cloudflare';
+    // Plain files are uploaded by hand: only the containers are published.
+    const banner = loaded.entries.length > 0 && hostingOf(loaded.instance).type !== 'files';
     // A rehearsal is free, and a resumed publication was admitted when it started.
     if (targets.live && !snapshot) await admit(dir, contentOf(files), { ...license, write: true });
     const number = snapshot?.number ?? (latest?.number ?? 0) + 1;
@@ -341,6 +342,7 @@ export function bannerTexts(dir: string, host: string, langs: ('pl' | 'en')[]) {
 type LogSource = string | Instance['instance'];
 function logOf(source: LogSource, targets: Targets, consentId: string) {
   const instance = instanceFile.parse(typeof source === 'string' ? JSON.parse(readFileSync(join(source, 'instance.json'), 'utf8')) : source);
+  if (hostingOf(instance).type === 'server') fail('With hosting.type "server" the log is on your server: run `docker compose exec consent node server.mjs decisions|erase <consentId>` there');
   const { account_id, databaseId } = workerOf(instance);
   if (!instance.consentLog) fail('instance.json has no consentLog');
   const database = { account_id, databaseId: databaseId! };
@@ -350,23 +352,13 @@ function logOf(source: LogSource, targets: Targets, consentId: string) {
   return (sql: string) => run(sql, [id], database);
 }
 
-const PERSON = 'FROM decisions WHERE consent_id = ?';
-const select = async (query: ReturnType<typeof logOf>) =>
-  (await query(`SELECT event_id, consent_id, host, grp, variant, purposes, action, received ${PERSON} ORDER BY received, event_id`))
-    .map((row) => ({ ...row, purposes: String(row.purposes).split(',').filter(Boolean), received: new Date(Number(row.received)).toISOString() }) as Decision);
-export type Decision = { event_id: string; consent_id: string; host: string; grp: string; variant: string; purposes: string[]; action: string; received: string };
+export type { Decision };
 
 /** What the log holds about one person across all groups, oldest first. */
 export const decisionsOf = async (source: LogSource, targets: Targets, consentId: string) => select(logOf(source, targets, consentId));
 
 /** Removes those decisions, reads again to be sure and returns how many went. */
-export async function eraseDecisions(source: LogSource, targets: Targets, consentId: string) {
-  const query = logOf(source, targets, consentId);
-  const removed = await query(`DELETE ${PERSON} RETURNING event_id`);
-  const left = await select(query);
-  if (left.length) fail(`${left.length} entries are still there`);
-  return removed.length;
-}
+export const eraseDecisions = async (source: LogSource, targets: Targets, consentId: string) => erase(logOf(source, targets, consentId));
 
 /** Upload the Worker; its routes are a separate matter. */
 async function uploadWorker(token: string, config: WorkerConfig, entries: Entry[]) {

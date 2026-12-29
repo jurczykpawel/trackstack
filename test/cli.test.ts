@@ -1,6 +1,6 @@
 // The real `npm run trackstack` against stand-ins for the accounts: no request leaves the machine.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,6 +8,7 @@ import { delimiter, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { emptyContainers } from './fixtures/fake-gtm.ts';
 import { issuer } from './issuer.ts';
+import { publish, type Targets } from '../operations.ts';
 
 const root = resolve(import.meta.dirname, '..');
 const privateKey = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ format: 'pem', type: 'pkcs8' });
@@ -652,4 +653,60 @@ test('a key from Events Manager publishes and is not called broken', () => {
   assert.equal(code, 1, out);
   assert.match(out, /system user.*ads_management/);
   assert.deepEqual(asked.state().writes, []);
+});
+
+const SERVER_INSTANCE = INSTANCE.replace(/"hosting": \{.*\},/, '"hosting": { "type": "server" },');
+const serverFiles = (dir: string) => (existsSync(join(dir, 'dist', 'server')) ? readdirSync(join(dir, 'dist', 'server')).sort() : []);
+
+test('publish writes the server and exits with 3 until the hosts answer with it', async () => {
+  const c = client({ instance: SERVER_INSTANCE, brand: noGateway });
+  const keys = { ...KEYS, CLOUDFLARE_API_TOKEN: '' };
+  const first = c.run(['publish'], keys);
+  assert.equal(first.code, 3, first.out);
+  assert.deepEqual(serverFiles(c.dir), ['compose.yaml', 'server.mjs']);
+  for (const name of ['consent-lock.json', 'consent-texts.json']) assert.ok(existsSync(join(c.dir, name)), name);
+  assert.match(first.out, /shop\.example\.org: DIFFERENT/);
+  assert.match(first.out, /dist\/server.*\n.*docker compose up -d --force-recreate\n.*\/_c\/\*.*\n.*status/);
+  assert.ok(liveTags(c.state(), 'GTM-AAA111') > 0);
+  assert.equal(c.run(['status'], keys).code, 1);
+
+  const server = spawn(process.execPath, [join(c.dir, 'dist', 'server', 'server.mjs')], { env: { ...process.env, PORT: '0', CONSENT_DB: join(c.work, 'consent.db') } });
+  try {
+    const port = await new Promise<number>((done, failed) => {
+      server.stdout.on('data', (chunk) => done(Number(String(chunk).match(/:(\d+)/)![1])));
+      server.on('exit', (code) => failed(new Error(`the server ended with ${code}`)));
+    });
+    c.set({ behind: port });
+    succeeds(c.run(['status'], keys));
+    succeeds(c.run(['publish'], keys));
+    c.set({ health: { 'https://t.example.org': null } });
+    assert.equal(c.run(['publish'], keys).code, 3);
+  } finally {
+    server.kill();
+  }
+});
+
+test('the server is written only by a publication the license covers', async () => {
+  const c = client({ instance: SERVER_INSTANCE, brand: noGateway });
+  const edge = (command: string, license = '') => spawnSync('npm', ['run', '--silent', '--prefix', join(root, 'cookiestack-edge'), command, '--', '--instance', c.dir], {
+    encoding: 'utf8', env: { ...process.env, CLOUDFLARE_API_TOKEN: '', TRACKSTACK_LICENSE: license, XDG_CONFIG_HOME: join(c.work, 'config'), INIT_CWD: undefined },
+  });
+  const refused = c.run(['publish'], FREE);
+  assert.match(refused.out, /license/i);
+  assert.equal(refused.code, 1);
+  const deployed = edge('deploy');
+  assert.equal(deployed.status, 1, deployed.stdout);
+  assert.match(deployed.stderr, /license/i);
+  succeeds({ code: edge('build').status, out: '' });
+  assert.ok(existsSync(join(c.dir, 'dist', 'hosts', 'shop.example.org', '_c', 'consent.js')));
+  // A rehearsal is free, so it writes no server.
+  const rehearsal = await publish(c.dir, { gtm: async () => ({}), secret: () => '', deployBanner: async () => {}, fetch } as Targets, { author: 'test' });
+  assert.equal(rehearsal.steps[0]!.state, 'done', rehearsal.steps[0]!.error);
+  assert.deepEqual(serverFiles(c.dir), []);
+
+  c.edit(oneGroup);
+  const free = edge('deploy');
+  assert.equal(free.status, 0, free.stderr);
+  assert.match(free.stdout, /docker compose up -d --force-recreate/);
+  assert.deepEqual(serverFiles(c.dir), ['compose.yaml', 'server.mjs']);
 });
