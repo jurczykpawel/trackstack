@@ -1,25 +1,31 @@
 /** Parameters that sign a visitor in. `code` counts only next to `state`: on its own it is often a discount code. */
 const SIGN_IN = ['access_token', 'refresh_token', 'id_token', 'provider_token', 'provider_refresh_token', 'token_hash', 'token'];
 
-/** The address without those parameters, after `?` and after `#`; everything else stays character for character. */
+function name(part: string): string {
+  const raw = part.includes('=') ? part.slice(0, part.indexOf('=')) : '';
+  try { return decodeURIComponent(raw).toLowerCase(); } catch { return raw.toLowerCase(); }
+}
+
+/** Split only at the first # and the first ? in each route. Values and retained names keep their original spelling. */
 export function withoutSignIn(address: string): string {
-  const [path, ...rest] = address.split(/([?#&])/);
-  const name = (part: string) => (part.includes('=') ? part.slice(0, part.indexOf('=')).toLowerCase() : '');
-  let result = path!;
-  let inQuery = false;
-  let opening = ''; // the `?` or `#` of a removed parameter, for the next one that stays
-  const oauth = rest.some((part) => name(part) === 'state');
-  for (let i = 0; i < rest.length; i += 2) {
-    const separator = rest[i]!;
-    const part = rest[i + 1]!;
-    inQuery ||= separator !== '&';
-    if (inQuery && (SIGN_IN.includes(name(part)) || (oauth && name(part) === 'code'))) {
-      if (separator !== '&') opening = separator;
-    } else if (separator !== '&' || !opening || part) {
-      result += (separator === '&' && opening) || separator;
-      result += part;
-      opening = '';
-    }
-  }
-  return result;
+  const [base, fragment] = address.split(/#(.*)/s);
+  const [path, query] = base.split(/\?(.*)/s);
+  const [route, params] = fragment !== undefined && (fragment.startsWith('/') || /^[^=&?]*\?/.test(fragment))
+    ? fragment.split(/\?(.*)/s) : [undefined, fragment];
+  const search = query?.split('&') ?? [];
+  const hash = params?.split('&') ?? [];
+  const oauth = [...search, ...hash].some((part) => name(part) === 'state');
+  const clean = (prefix: string, parts: string[]) => {
+    const kept = parts.filter((part) => {
+      const key = name(part);
+      return !SIGN_IN.includes(key) && !(oauth && key === 'code');
+    });
+    if (kept.length === parts.length) return parts.length ? prefix + kept.join('&') : '';
+    while (kept.at(-1) === '') kept.pop();
+    const first = kept.findIndex(Boolean);
+    return first < 0 ? '' : prefix + kept.slice(first).join('&');
+  };
+  const head = path + clean('?', search);
+  if (route) return head + '#' + route + clean('?', hash);
+  return head + clean(route === '' ? '#?' : '#', hash);
 }

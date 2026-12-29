@@ -543,3 +543,119 @@ test('the tags see the previous address without sign-in parameters', () => {
  assert.equal(locked.b.loaded().length, 0, 'no GTM when the address cannot be covered');
  assert.deepEqual(locked.b.signals, []);
 });
+
+test('a sign-in parameter with an encoded name is removed too', () => {
+ const send = beforeSend();
+ for (const [url, clean] of [
+  ['/cb?%74oken_hash=a&utm=1', '/cb?utm=1'],
+  ['#/login?AccEss%5FtoKEN=a', '#/login'],
+  ['?code=a&st%61te=ok', '?st%61te=ok'],
+  ['?%ZZ=x&to%ken=y&to%6ben=a&%75tm=a+b%20%2f', '?%ZZ=x&to%ken=y&%75tm=a+b%20%2f'],
+ ]) assert.deepEqual(send('event', { url, referrer: url }), { url: clean, referrer: clean }, url);
+});
+
+test('a value with ? or # goes as a whole and state in the path does not count', () => {
+ const send = beforeSend();
+ for (const [url, clean] of [
+  ['/?access_token=A?B&utm=1', '/?utm=1'],
+  ['/#access_token=A#B&x=3', '/#x=3'],
+  ['/#access_token=A?B&x=3', '/#x=3'],
+  ['/a&state=IL?code=SAVE10', '/a&state=IL?code=SAVE10'],
+  ['/?a=b&token=x&', '/?a=b'],
+  ['/#?token=x', '/'],
+  ['/#/a&state=IL?code=SAVE10', '/#/a&state=IL?code=SAVE10'],
+  ['/?code=a#/login?state=b&token=c?d#e', '/#/login?state=b'],
+  ['/?next=a?token=b#x=y#state=z&code=SAVE10', '/?next=a?token=b#x=y#state=z&code=SAVE10'],
+ ]) assert.equal(send('event', { url }).url, clean, url);
+});
+
+test('a sign-in parameter that appears while the container is fetched holds the start back', () => {
+ for (const answer of ['onload', 'onerror'] as const) {
+  for (const withdraw of [false, true]) {
+   const b = arriving();
+   const d = decide(b, [], [], { gtmPath: '/gw/' });
+   d.first(YES);
+   b.window.location.href = 'https://www.example.org/';
+   tick(b);
+   const preload = b.appended.find((e) => e.rel === 'preload')!;
+   b.window.location.href += '#access%5ftoken=example';
+   preload[answer]?.();
+   assert.deepEqual(b.loaded(), [], answer);
+   assert.deepEqual(b.signals, []);
+   assert.equal((b.window as { visitorPrefsGtm?: boolean }).visitorPrefsGtm, undefined);
+   assert.deepEqual(b.pending().map((t) => t.ms), [500]);
+   if (withdraw) d.give(NO, ['analytics']);
+   else d.first(YES);
+   b.window.location.href = 'https://www.example.org/';
+   tick(b);
+   assert.deepEqual(b.loaded().map((e) => e.src), withdraw ? [] : [answer === 'onload' ? preload.href : GOOGLE]);
+   assert.equal(b.signals.length, withdraw ? 0 : 1);
+   assert.equal(b.reloads.length, 0);
+   assert.equal(b.pending().length, 0);
+  }
+ }
+});
+
+test('after a partial withdrawal while GTM waits the queue holds only the last decision', () => {
+ for (const gateway of [false, true]) {
+  const b = gateway ? browser() : arriving();
+  const d = decide(b, [], [], gateway ? { gtmPath: '/gw/' } : {});
+  d.first([...YES, 'marketing']);
+  const own = { event: 'page_event' };
+  b.window.dataLayer.push(own);
+  if (gateway) {
+   b.window.location.href += '?token=example';
+   b.appended.find((e) => e.rel === 'preload')!.onload?.();
+  }
+  d.give(YES, ['marketing']);
+  b.window.location.href = 'https://www.example.org/';
+  tick(b);
+  assert.equal(b.loaded().length, 1);
+  assert.equal(b.reloads.length, 0);
+  assert.equal(b.updates().length, 1);
+  assert.equal(b.updates()[0].ad_storage, 'denied');
+  assert.equal(b.updates()[0].analytics_storage, 'granted');
+  assert.deepEqual(b.events(), [{ event: 'cookieconsent_change', cookie_categories: YES, source_brand: 'example' }]);
+  assert.ok(b.window.dataLayer.includes(own));
+  assert.deepEqual(b.window.dataLayer.slice(-3).map((e: any) => e.event ?? e[1]), ['update', 'cookieconsent_change', 'gtm.js']);
+ }
+});
+
+test('withdrawal during a preload prevents both the gateway and the fallback from starting', () => {
+ for (const answer of ['onload', 'onerror'] as const) {
+  const b = browser();
+  const d = decide(b, [], [], { gtmPath: '/gw/' });
+  d.first(YES);
+  const preload = b.appended.find((e) => e.rel === 'preload')!;
+  d.give(NO, ['analytics']);
+  assert.deepEqual(b.pending(), []);
+  preload[answer]?.();
+  tick(b);
+  assert.deepEqual(b.loaded(), []);
+  assert.deepEqual(b.signals, []);
+  assert.equal(b.reloads.length, 0);
+ }
+});
+
+test('a late Google fallback checks the address again without repeating the start signal', () => {
+ const b = browser();
+ const d = decide(b, [], [], { gtmPath: '/gw/' });
+ d.first(YES);
+ b.appended.find((e) => e.rel === 'preload')!.onload?.();
+ b.window.location.href += '?token=example';
+ b.loaded()[0].onerror?.();
+ assert.equal(b.loaded().length, 1);
+ b.window.location.href = 'https://www.example.org/';
+ tick(b);
+ assert.deepEqual(b.loaded().map((e) => e.src), ['/gw/?id=GTM-TEST123', GOOGLE]);
+ assert.equal(b.signals.length, 1);
+});
+
+test('without an address wait the queue retains the refusal and the later acceptance in order', () => {
+ const b = browser();
+ const d = decide(b, []);
+ d.first(NO);
+ d.give(YES, ['analytics']);
+ assert.deepEqual(b.window.dataLayer.map((e: any) => e.event ?? e[1] ?? e.source_brand),
+  ['default', 'example', 'update', 'cookieconsent_change', 'update', 'cookieconsent_change', 'gtm.js']);
+});
