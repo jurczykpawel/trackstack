@@ -1,0 +1,19 @@
+{
+  "name": "gtm-gateway",
+  "license": "Elastic-2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "wrangler types --config types.wrangler.jsonc && tsc && tsc -p scripts",
+    "build": "tsx scripts/cli.ts build",
+    "dev": "tsx scripts/cli.ts dev",
+    "deploy": "tsx scripts/cli.ts deploy"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.168.0"
+  }
+}

@@ -1,0 +1,2 @@
+declare module '*.css' { const css: string; export default css; }
+interface Window { dataLayer?: unknown[] }

@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "id": "example",
+  "groups": [
+    {
+      "id": "site-and-shop",
+      "consent": {
+        "tools": ["ga4", "meta-pixel"],
+        "revision": 1,
+        "cookie": { "name": "example_consent", "days": 365, "domain": "example.org", "storageKey": "example_cc_v1" },
+        "policyHref": "https://example.org/privacy",
+        "translations": {
+          "en": {
+            "consentModal": {
+              "title": "Your privacy",
+              "description": "We use cookies for statistics and ad measurement, only if you agree.",
+              "acceptAllBtn": "Accept all",
+              "acceptNecessaryBtn": "Reject all",
+              "showPreferencesBtn": "Settings",
+              "footer": "<a href=\"https://example.org/privacy\">Privacy policy</a>"
+            },
+            "preferencesModal": {
+              "title": "Cookie settings",
+              "acceptAllBtn": "Accept all",
+              "acceptNecessaryBtn": "Reject all",
+              "savePreferencesBtn": "Save",
+              "closeIconLabel": "Close",
+              "sections": [
+                { "title": "Necessary", "linkedCategory": "necessary" },
+                { "title": "Statistics", "description": "Google Analytics 4.", "linkedCategory": "analytics" },
+                { "title": "Marketing", "description": "Meta Pixel.", "linkedCategory": "marketing" }
+              ]
+            }
+          }
+        }
+      },
+      "sites": [
+        { "hosts": ["example.org", "www.example.org"], "gtmId": "GTM-AAA111", "gtmPath": "/x1y2/", "umami": { "websiteId": "00000000-0000-4000-8000-000000000001" } },
+        { "hosts": ["shop.example.org"], "gtmId": "GTM-AAA111" }
+      ]
+    },
+    {
+      "id": "app",
+      "consent": { "tools": ["ga4"], "cookie": { "name": "example_app_consent" }, "policyHref": "https://app.example.org/privacy" },
+      "sites": [{ "hosts": ["app.example.org"], "gtmId": "GTM-CCC333" }]
+    }
+  ],
+  "tracking": [
+    {"source_brand": "example", "label": "Example", "domain": "example.org", "web": "GTM-AAA111", "server": "GTM-BBB222", "ga4_measurement_id": "G-EXAMPLE001", "meta_pixel_id": "100000000000001", "capi_token_entry": "Meta CAPI Token - Example", "conversions": [{"event": "purchase", "meta": "Purchase", "params": {"value": "{{DLV - ecommerce.value}}", "currency": "EUR"}}]},
+    {"source_brand": "example-app", "label": "Example app", "domain": "app.example.org", "sgtm_url": "https://t.example.org", "web": "GTM-CCC333", "ga4_measurement_id": "G-EXAMPLE002", "meta_pixel_id": "100000000000001"}
+  ]
+}

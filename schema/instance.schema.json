@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "type": "number",
+      "const": 1,
+      "description": "Format of this file: 1."
+    },
+    "hosting": {
+      "description": "Where the banner lives.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "cloudflare",
+              "description": "A Cloudflare Worker on your domain."
+            },
+            "worker": {
+              "type": "string",
+              "pattern": "^[a-z0-9-]+$",
+              "description": "Name you choose for the Worker: lowercase letters, digits, -."
+            },
+            "account_id": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$",
+              "description": "Account ID from the Cloudflare dashboard."
+            },
+            "databaseId": {
+              "description": "Id of the D1 database of the consent log; `trackstack publish` makes the database and writes this.",
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+            }
+          },
+          "required": [
+            "type",
+            "worker",
+            "account_id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "files",
+              "description": "Plain files you upload to any web server."
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "worker": {
+      "description": "Older notation, instead of hosting. Name you choose for the Worker: lowercase letters, digits, -.",
+      "type": "string",
+      "pattern": "^[a-z0-9-]+$"
+    },
+    "account_id": {
+      "description": "Older notation, instead of hosting. Account ID from the Cloudflare dashboard.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "moduleVersion": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+(-[\\w.]+)?$",
+      "description": "Version of the consent module: a file name in cookiestack-edge/versions/ of TrackStack, normally the newest."
+    },
+    "sgtmOrigins": {
+      "description": "https:// addresses of your server-side Tag Manager for all hosts; [] when there is none.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "umamiSrc": {
+      "description": "Address of the script.js of your Umami.",
+      "type": "string"
+    },
+    "moduleOnlyHosts": {
+      "description": "Hosts that get the module alone and bring their settings in a block of the page.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9-]+(\\.[a-z0-9-]+)+$"
+      }
+    },
+    "consentLog": {
+      "description": "Keeps every decision in a D1 database of your Cloudflare account.",
+      "type": "object",
+      "properties": {
+        "databaseId": {
+          "description": "Older notation; with hosting write hosting.databaseId. Id of the D1 database of the consent log; `trackstack publish` makes the database and writes this.",
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+        },
+        "days": {
+          "description": "How long a logged decision is kept; by default the longest cookie.days.",
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "groups": {
+          "description": "<brand id>/<group id> to log; without it every group.",
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "moduleVersion"
+  ],
+  "additionalProperties": false
+}

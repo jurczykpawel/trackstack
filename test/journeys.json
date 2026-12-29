@@ -1,0 +1,97 @@
+{
+  "dimensions": {
+    "persona": [
+      "owner",
+      "visitor",
+      "integrator"
+    ],
+    "entry": [
+      "panel",
+      "snippet",
+      "api"
+    ],
+    "viewport": [
+      "desktop",
+      "mobile"
+    ],
+    "state": [
+      "fresh",
+      "existing",
+      "unavailable"
+    ],
+    "interaction": [
+      "regular",
+      "concurrent"
+    ]
+  },
+  "journeys": [
+    {
+      "id": "J01",
+      "status": "retired",
+      "reason": "The panel moved to its own repository, which tests publishing through it.",
+      "values": {
+        "persona": "owner",
+        "entry": "panel",
+        "viewport": "desktop",
+        "state": "fresh",
+        "interaction": "regular"
+      },
+      "end_state": "Published settings survive reopening and yield a usable installation snippet."
+    },
+    {
+      "id": "J02",
+      "status": "automated",
+      "values": {
+        "persona": "visitor",
+        "entry": "snippet",
+        "viewport": "desktop",
+        "state": "existing",
+        "interaction": "regular"
+      },
+      "end_state": "Tags wait for consent; after refusal, acceptance and withdrawal the running tags, their cookie and the logged choices agree."
+    },
+    {
+      "id": "J03",
+      "status": "automated",
+      "values": {
+        "persona": "visitor",
+        "entry": "snippet",
+        "viewport": "desktop",
+        "state": "unavailable",
+        "interaction": "regular"
+      },
+      "end_state": "A choice the log could not take stays queued across a reload and is stored once the log answers again."
+    },
+    {
+      "id": "J04",
+      "status": "automated",
+      "values": {
+        "persona": "visitor",
+        "entry": "snippet",
+        "viewport": "mobile",
+        "state": "fresh",
+        "interaction": "regular"
+      },
+      "end_state": "On a 360 px screen the banner and settings buttons are reachable, sections are stacked and each opened category description fits the width."
+    },
+    {
+      "id": "J05",
+      "status": "automated",
+      "values": {
+        "persona": "visitor",
+        "entry": "snippet",
+        "viewport": "desktop",
+        "state": "fresh",
+        "interaction": "concurrent"
+      },
+      "end_state": "A second choice made while the first is being delivered is stored too, and the queue ends empty."
+    }
+  ],
+  "escapes": [
+    {
+      "finding": "Mobile preference sections rendered side by side in custom CSS.",
+      "journey": "J04",
+      "why": "The original test checked page width and clickable buttons, not actual category positions; visual inspection caught it."
+    }
+  ]
+}

@@ -1,0 +1,461 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "type": "number",
+      "const": 1,
+      "description": "Format of this file: 1."
+    },
+    "id": {
+      "type": "string",
+      "description": "Your short name for the brand."
+    },
+    "groups": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Your short name for the group, unique in the brand."
+          },
+          "consent": {
+            "type": "object",
+            "properties": {
+              "theme": {
+                "type": "object",
+                "properties": {
+                  "accent": {
+                    "description": "#rrggbb of the main buttons, switches and links, from the brand guide of the site.",
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "background": {
+                    "description": "#rrggbb of the banner background.",
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "text": {
+                    "description": "#rrggbb of the banner text.",
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "radius": {
+                    "description": "Corner radius of the banner and its buttons in px.",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 32
+                  }
+                },
+                "additionalProperties": false,
+                "description": "Colours of the banner."
+              },
+              "tools": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "ga4",
+                    "meta-pixel",
+                    "tiktok-pixel"
+                  ]
+                },
+                "description": "What the Tag Manager container really loads; the banner names exactly these."
+              },
+              "revision": {
+                "type": "number",
+                "description": "Start at 1. A higher number asks visitors again: raise it for a new host or a change in what they agree to; never lower it."
+              },
+              "cookie": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Name of the consent cookie, also named in the privacy policy; one per group."
+                  },
+                  "days": {
+                    "type": "number",
+                    "description": "How long a decision is kept."
+                  },
+                  "domain": {
+                    "type": "string",
+                    "description": "Registrable domain (e.g. example.org) to share one decision with its subdomains."
+                  },
+                  "storageKey": {
+                    "type": "string",
+                    "description": "Key of the copy of the decision in the browser storage; a name you choose."
+                  }
+                },
+                "additionalProperties": false,
+                "description": "The consent cookie."
+              },
+              "policyHref": {
+                "type": "string",
+                "description": "Address of the privacy policy, a full https:// one when the group has several hosts."
+              },
+              "lang": {
+                "type": "string",
+                "description": "Language of the banner; by default the lang of the page."
+              },
+              "translations": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {},
+                "description": "Your own banner texts by language (consentModal, preferencesModal, as in vanilla-cookieconsent); without it the built-in English or Polish text."
+              },
+              "sgtmOrigins": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Measurement server addresses of this group, when they differ from instance.json."
+              }
+            },
+            "additionalProperties": false,
+            "description": "Settings shared by the hosts of this group."
+          },
+          "sites": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "hosts": {
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9-]+(\\.[a-z0-9-]+)+$"
+                  },
+                  "description": "Host names with these settings, without https:// (e.g. shop.example.org), www included."
+                },
+                "gtmId": {
+                  "description": "Web container id (GTM-…), shown in Tag Manager next to the container name. Required when the group has tools. \"new\": the container `trackstack publish` makes for the tracking entry of this domain.",
+                  "type": "string"
+                },
+                "gtmPath": {
+                  "description": "Cloudflare only: a directory you make up, e.g. /x1y2/, to serve GTM from your own domain (needs gtm-gateway).",
+                  "type": "string"
+                },
+                "umami": {
+                  "description": "Cookieless Umami statistics; they run without consent.",
+                  "type": "object",
+                  "properties": {
+                    "websiteId": {
+                      "type": "string",
+                      "description": "Website id shown in your Umami under the website settings."
+                    },
+                    "src": {
+                      "description": "Address of the Umami script.js, when it differs from umamiSrc in instance.json.",
+                      "type": "string"
+                    },
+                    "domains": {
+                      "description": "Host names Umami counts, separated by commas; by default the current one.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "websiteId"
+                  ],
+                  "additionalProperties": false
+                },
+                "sourceBrand": {
+                  "description": "Sent as source_brand with the consent events, for the server container to filter on: lowercase letters, digits or _.",
+                  "type": "string"
+                },
+                "sgtmOrigins": {
+                  "description": "Measurement server addresses of these hosts, when they differ from the group and instance.json.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "ownCookieBefore": {
+                  "description": "true when these hosts kept the consent cookie for themselves before the group got cookie.domain.",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "hosts"
+              ],
+              "additionalProperties": false
+            },
+            "description": "The hosts of the group and what differs between them."
+          }
+        },
+        "required": [
+          "id",
+          "consent",
+          "sites"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Consent groups: one group is one decision of a visitor; [] for a brand without a banner."
+    },
+    "tracking": {
+      "description": "One entry per web container whose tags TrackStack makes; leave out containers you manage by hand.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "source_brand": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]+$",
+            "description": "Short name of this entry, unique in the instance."
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Name of the brand as it appears in the names of tags and triggers."
+          },
+          "domain": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Domain of the site, without https://."
+          },
+          "sgtm_url": {
+            "description": "Address of the server-side container; without it https://t.<domain>.",
+            "type": "string",
+            "format": "uri"
+          },
+          "web": {
+            "type": "string",
+            "pattern": "^(GTM-[A-Z0-9]+|new)$",
+            "description": "Web container id from Tag Manager, or \"new\" to have `trackstack publish` make the container and write its id here."
+          },
+          "server": {
+            "description": "Server container id from Tag Manager, when there is one, or \"new\" to have `trackstack publish` make it.",
+            "type": "string",
+            "pattern": "^(GTM-[A-Z0-9]+|new)$"
+          },
+          "ga4_measurement_id": {
+            "type": "string",
+            "pattern": "^(G-[A-Z0-9]+|new)$",
+            "description": "GA4: Admin > Data streams > the web stream (G-…), or \"new\" to have `trackstack publish` make the property and the stream."
+          },
+          "meta_pixel_id": {
+            "type": "string",
+            "pattern": "^(\\d+|new)$",
+            "description": "Pixel (dataset) id from Meta Events Manager, or \"new\" to have `trackstack publish` make the pixel and write its id here; \"new\" needs capi_token_entry."
+          },
+          "capi_token_entry": {
+            "description": "Name of the password manager entry holding the Meta Conversions API token, never the token; required with server.",
+            "type": "string",
+            "minLength": 1
+          },
+          "retire": {
+            "default": {
+              "tag": [],
+              "trigger": []
+            },
+            "description": "Old entities that the new tags replace.",
+            "type": "object",
+            "properties": {
+              "tag": {
+                "default": [],
+                "description": "Exact names of tags to remove from the web container.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "trigger": {
+                "default": [],
+                "description": "Exact names of triggers to remove from the web container.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "conversions": {
+            "default": [],
+            "description": "What counts as a conversion: one Meta Pixel tag per entry.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "event": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "dataLayer event the site pushes when it happens."
+                },
+                "meta": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z]+$",
+                  "description": "Meta event name, e.g. Lead or Purchase; another name becomes a custom event."
+                },
+                "name": {
+                  "description": "Name of the tag; needed to tell apart two entries with the same meta.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "when": {
+                  "description": "Second condition, for sites that push one event with the real name in a field.",
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "dataLayer key."
+                    },
+                    "value": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Value the key must have."
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                },
+                "params": {
+                  "default": {},
+                  "description": "Meta event properties; {{DLV - a.b}} reads dataLayer key a.b.",
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "twin": {
+                  "default": [],
+                  "description": "Server copy of the event: false for none, or the names from params it carries.",
+                  "anyOf": [
+                    {
+                      "type": "boolean",
+                      "const": false
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  ]
+                },
+                "ga4": {
+                  "description": "GA4 event name; without it Google Analytics does not get this conversion.",
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]*$"
+                },
+                "ga4_params": {
+                  "default": {},
+                  "description": "Parameters of the GA4 event, e.g. value, currency, transaction_id.",
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "event",
+                "meta"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "capi": {
+            "description": "Limits of the Conversions API tag of this brand.",
+            "type": "object",
+            "properties": {
+              "origin": {
+                "type": "string",
+                "format": "uri",
+                "description": "Only events from pages under this address are accepted and it is sent as the source."
+              },
+              "block": {
+                "default": [],
+                "description": "Existing server container triggers that also stop the tag.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "params": {
+                "default": {},
+                "description": "Tag settings that replace the shared ones.",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "boolean"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "origin"
+            ],
+            "additionalProperties": false
+          },
+          "ga4_exclude": {
+            "description": "Visitors with this dataLayer value do not get the Google Tag.",
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "description": "dataLayer key."
+              },
+              "value": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Value that marks the visitor."
+              }
+            },
+            "required": [
+              "key",
+              "value"
+            ],
+            "additionalProperties": false
+          },
+          "spa_page_event": {
+            "description": "dataLayer event the site pushes on client-side navigation; adds a PageView.",
+            "type": "string",
+            "minLength": 1
+          },
+          "block": {
+            "default": [],
+            "description": "Names of existing triggers that stop the PageView and every conversion.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "source_brand",
+          "label",
+          "domain",
+          "web",
+          "ga4_measurement_id",
+          "meta_pixel_id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "id",
+    "groups"
+  ],
+  "additionalProperties": false
+}

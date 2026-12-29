@@ -1,0 +1,32 @@
+{
+ "builtInVariable": [
+  {"type":"pageUrl"},
+  {"type":"pageHostname"},
+  {"type":"pagePath"},
+  {"type":"referrer"},
+  {"type":"event"}
+ ],
+ "customTemplate": [
+  {"name":"Meta Pixel","templateFile":"meta-pixel.tpl"},
+  {"name":"${label} - marketing consent value","templateFile":"marketing-consent.tpl"},
+  {"name":"${label} - stable event ID","templateFile":"stable-event-id.tpl"},
+  {"name":"TrackStack - server URL","templateFile":"server-url.tpl"}
+ ],
+ "variable": [
+  {"name":"Const - GA4 ID","type":"c","parameter":[{"type":"template","key":"value","value":"${ga4}"}]},
+  {"name":"Const - Server Container URL","type":"c","parameter":[{"type":"template","key":"value","value":"${sgtm_url}"}]},
+  {"name":"Const - Source Brand","type":"c","parameter":[{"type":"template","key":"value","value":"${source_brand}"}]},
+  {"name":"Const - Pixel ID","type":"c","parameter":[{"type":"template","key":"value","value":"${pixel}"}]},
+  {"name":"DLV - cookie_categories","type":"v","parameter":[{"type":"integer","key":"dataLayerVersion","value":"2"},{"type":"template","key":"name","value":"cookie_categories"}]},
+  {"name":"${label} - marketing consent","type":"cvt:${label} - marketing consent value","parameter":[{"type":"template","key":"categories","value":"{{DLV - cookie_categories}}"}]},
+  {"name":"${label} - PageView ID","type":"cvt:${label} - stable event ID","parameter":[{"type":"template","key":"mode","value":"page"}]}
+ ],
+ "trigger": [
+  {"name":"${label} - marketing consent granted","type":"customEvent","customEventFilter":[{"type":"equals","parameter":[{"type":"template","key":"arg0","value":"{{_event}}"},{"type":"template","key":"arg1","value":"cookieconsent_change"}]}],"filter":[{"type":"equals","parameter":[{"type":"template","key":"arg0","value":"{{${label} - marketing consent}}"},{"type":"template","key":"arg1","value":"true"}]}]}
+ ],
+ "tag": [
+  {"name":"Google tags - server URL","type":"cvt:TrackStack - server URL","parameter":[{"type":"template","key":"serverUrl","value":"{{Const - Server Container URL}}"}],"firingTriggerId":["Initialization - All Pages"],"tagFiringOption":"oncePerLoad","consentSettings":{"consentStatus":"notNeeded"}},
+  {"name":"Google Tag - GA4 (server-side)","type":"googtag","parameter":[{"type":"template","key":"tagId","value":"{{Const - GA4 ID}}"},{"type":"list","key":"configSettingsTable","list":[{"type":"map","map":[{"type":"template","key":"parameter","value":"server_container_url"},{"type":"template","key":"parameterValue","value":"{{Const - Server Container URL}}"}]},{"type":"map","map":[{"type":"template","key":"parameter","value":"transport_url"},{"type":"template","key":"parameterValue","value":"{{Const - Server Container URL}}"}]},{"type":"map","map":[{"type":"template","key":"parameter","value":"first_party_collection"},{"type":"template","key":"parameterValue","value":"true"}]},{"type":"map","map":[{"type":"template","key":"parameter","value":"source_brand"},{"type":"template","key":"parameterValue","value":"{{Const - Source Brand}}"}]}]}],"firingTriggerId":["All Pages"],"consentSettings":{"consentStatus":"needed","consentType":{"type":"list","list":[{"type":"template","value":"analytics_storage"}]}}},
+  {"name":"Meta Pixel - PageView (marketing consent)","type":"cvt:Meta Pixel","parameter":[{"type":"boolean","key":"disablePushState","value":"true"},{"type":"template","key":"eventId","value":"{{${label} - PageView ID}}"},{"type":"template","key":"standardEventName","value":"PageView"},{"type":"boolean","key":"useGA4Ecommerce","value":"false"},{"type":"boolean","key":"objectPropertiesFromVariable","value":"false"},{"type":"boolean","key":"consent","value":"true"},{"type":"boolean","key":"optInMetaCAPI","value":"false"},{"type":"template","key":"pixelId","value":"{{Const - Pixel ID}}"},{"type":"boolean","key":"disableAutoConfig","value":"true"},{"type":"boolean","key":"dpoLDU","value":"false"},{"type":"boolean","key":"enhancedEcommerce","value":"false"},{"type":"template","key":"eventName","value":"standard"},{"type":"boolean","key":"advancedMatching","value":"false"}],"firingTriggerId":["${label} - marketing consent granted"],"tagFiringOption":"oncePerLoad","consentSettings":{"consentStatus":"needed","consentType":{"type":"list","list":[{"type":"template","value":"ad_storage"},{"type":"template","value":"ad_user_data"},{"type":"template","value":"ad_personalization"}]}}}
+ ]
+}

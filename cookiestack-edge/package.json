@@ -1,0 +1,25 @@
+{
+  "name": "cookiestack-edge",
+  "license": "Elastic-2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run --testTimeout=30000 --hookTimeout=30000",
+    "typecheck": "wrangler types --config types.wrangler.jsonc && tsc && tsc -p scripts",
+    "check": "tsx scripts/cli.ts check",
+    "build": "tsx scripts/cli.ts build",
+    "deploy": "tsx scripts/cli.ts deploy",
+    "status": "tsx scripts/cli.ts status",
+    "sync": "tsx scripts/cli.ts sync",
+    "add-version": "node scripts/add-version.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tldts": "^7.6.10",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.168.0",
+    "zod": "^4.6.7"
+  }
+}

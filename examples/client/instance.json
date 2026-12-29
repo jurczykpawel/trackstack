@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "hosting": { "type": "cloudflare", "worker": "example-consent", "account_id": "00000000000000000000000000000000" },
+  "moduleVersion": "0.5.0",
+  "sgtmOrigins": ["https://t.example.org"],
+  "umamiSrc": "https://stats.example.org/script.js"
+}

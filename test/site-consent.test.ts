@@ -1,0 +1,440 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { resolveSite, type SiteConsentConfig } from '../packages/site-consent/src/config.js';
+import { createConsent } from '../packages/site-consent/src/core.js';
+
+const UMAMI = '00000000-0000-4000-8000-000000000000';
+const config: SiteConsentConfig = {
+ sourceBrand: 'example',
+ gtmId: 'GTM-TEST123',
+ tools: ['ga4', 'meta-pixel'],
+ sgtmOrigins: ['https://t.example.org'],
+ umami: { websiteId: UMAMI, src: 'https://stats.example.org/script.js' },
+ cookie: { name: 'ex_consent', storageKey: 'ex_cc_v2', domain: 'example.org' },
+ policyHref: '/privacy',
+};
+const GOOGLE = 'https://www.googletagmanager.com/gtm.js?id=GTM-TEST123';
+type El = { tag: string; src?: string; href?: string; rel?: string; httpEquiv?: string; content?: string; async?: boolean; dataset: Record<string, string>; onload?: (() => void) | null; onerror?: (() => void) | null; remove(): void; removed?: boolean };
+type Timer = { fn: () => void; ms: number; cleared: boolean };
+const browser = (opts: { cookie?: string; stored?: string; host?: string; lang?: string; running?: string[]; owed?: boolean; answer?: number } = {}) => {
+ const appended: El[] = [];
+ const calls: unknown[][] = [];
+ const timers: Timer[] = [];
+ const clicks: ((event: unknown) => void)[] = [];
+ const frames: El[] = [{ tag: 'iframe', dataset: {}, remove() { this.removed = true; } }];
+ const reloads: number[] = [];
+ const signals: { type: string; layer: number; flag?: boolean }[] = [];
+ const store = new Map<string, string>(opts.stored ? [['ex_cc_v2', opts.stored]] : []);
+ const writes: string[] = [];
+ const sent: { url: string; method?: string; keepalive?: boolean; scripts: number }[] = [];
+ if (opts.owed) store.set('ex_consent_forget', '1');
+ const document = {
+  documentElement: { lang: opts.lang ?? 'en' },
+  get cookie() { return opts.cookie ?? ''; },
+  set cookie(v: string) { writes.push(v); },
+  createElement: (tag: string): El => ({ tag, dataset: {}, remove() { this.removed = true; } }),
+  head: { appendChild: (el: El) => { appended.push(el); return el; } },
+  querySelectorAll: () => frames,
+ };
+ const window = {
+  document, dataLayer: [] as unknown[],
+  google_tag_manager: Object.fromEntries((opts.running ?? []).map((id) => [id, {}])),
+  location: { hostname: opts.host ?? 'www.example.org', protocol: 'https:', reload: () => { reloads.push(appended.length); } },
+  localStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); }, removeItem: (k: string) => { store.delete(k); } },
+  fbq: (...a: unknown[]) => { calls.push(['fbq', ...a]); },
+  ttq: { grantConsent: () => { calls.push(['ttq', 'grant']); }, revokeConsent: () => { calls.push(['ttq', 'revoke']); } },
+  setTimeout: (fn: () => void, ms: number) => timers.push({ fn, ms, cleared: false }) - 1,
+  clearTimeout: (id: number) => { timers[id].cleared = true; },
+  addEventListener: (type: string, fn: (event: unknown) => void) => { if (type === 'click') clicks.push(fn); },
+  fetch: async (url: string, init: { method?: string; keepalive?: boolean }) => { sent.push({ url, method: init.method, keepalive: init.keepalive, scripts: appended.length }); if (!opts.answer && opts.answer !== undefined) throw new Error('offline'); return { status: opts.answer ?? 204 }; },
+  dispatchEvent: (event: Event) => { signals.push({ type: event.type, layer: window.dataLayer.length, flag: (window as { visitorPrefsGtm?: boolean }).visitorPrefsGtm }); return true; },
+ } as unknown as Window & { dataLayer: unknown[]; google_tag_manager: Record<string, unknown> };
+ const loaded = () => appended.filter((e) => e.tag === 'script' && /googletagmanager|\/gw\//.test(e.src ?? ''));
+ const events = () => window.dataLayer.filter((e) => (e as { event?: string }).event === 'cookieconsent_change');
+ const updates = () => window.dataLayer.filter((e) => (e as IArguments)[0] === 'consent' && (e as IArguments)[1] === 'update').map((e) => (e as IArguments)[2]);
+ const pending = () => timers.filter((t) => !t.cleared);
+ return { window, sent, signals, appended, calls, store, writes, frames, reloads, timers, clicks, loaded, events, updates, pending };
+};
+const consent = (b: ReturnType<typeof browser>, extra: SiteConsentConfig = {}) => createConsent(resolveSite({ ...config, ...extra }), b.window);
+const cookie = (categories: string[], extra: Record<string, unknown> = {}) => ({ categories, revision: 0, consentId: 'id-1', consentTimestamp: '2026-12-01T10:00:00.000Z', lastConsentTimestamp: '2026-12-01T10:00:00.000Z', expirationTime: Date.now() + 864e5, ...extra });
+const decide = (b: ReturnType<typeof browser>, categories: string[], changed: string[] = [], extra: SiteConsentConfig = {}) => {
+ const site = consent(b, extra);
+ site.start();
+ const options = site.options();
+ return { options, give: (c: string[], changedCategories: string[] = []) => options.onChange?.({ cookie: cookie(c), changedCategories } as never), first: (c: string[]) => options.onConsent?.({ cookie: cookie(c) } as never) };
+};
+
+test('start sets denied defaults and the brand, then counts visits without cookies, before any consent', () => {
+ const b = browser();
+ consent(b).start();
+ const defaults = b.window.dataLayer[0] as IArguments;
+ assert.equal(defaults[0], 'consent');
+ assert.equal(defaults[1], 'default');
+ for (const key of ['analytics_storage', 'ad_storage', 'ad_user_data', 'ad_personalization']) assert.equal(defaults[2][key], 'denied');
+ assert.deepEqual(b.window.dataLayer[1], { source_brand: 'example' });
+ assert.equal(b.appended.length, 1);
+ assert.equal(b.appended[0].src, config.umami!.src);
+ assert.equal(b.appended[0].dataset.websiteId, UMAMI);
+ assert.equal(b.appended[0].dataset.domains, 'www.example.org');
+ assert.equal(b.loaded().length, 0);
+});
+
+test('a page with Umami only counts visits and sets no Consent Mode, a page with nothing does nothing', () => {
+ const only = browser();
+ consent(only, { gtmId: undefined, tools: undefined, umami: { websiteId: UMAMI, src: 'https://stats.example.org/script.js', domains: 'a.test,b.test' } }).start();
+ assert.equal(only.window.dataLayer.length, 0);
+ assert.equal(only.appended[0].dataset.domains, 'a.test,b.test');
+ const none = browser();
+ consent(none, { gtmId: undefined, tools: undefined, umami: undefined }).start();
+ assert.equal(none.appended.length, 0);
+});
+
+test('rejecting keeps GTM away and revokes advertising signals', () => {
+ const b = browser();
+ const d = decide(b, []);
+ d.options.onFirstConsent?.({ cookie: cookie(['necessary']) } as never);
+ d.first(['necessary']);
+ assert.equal(b.loaded().length, 0);
+ assert.deepEqual(b.calls, [['fbq', 'consent', 'revoke'], ['ttq', 'revoke']]);
+ assert.equal(b.updates().at(-1).analytics_storage, 'denied');
+ assert.equal(b.updates().at(-1).ad_storage, 'denied');
+});
+
+test('first acceptance without reload loads GTM once and reports one consent event', () => {
+ const b = browser();
+ const d = decide(b, []);
+ d.first(['necessary', 'analytics', 'marketing']);
+ assert.equal(b.loaded().length, 1);
+ assert.equal(b.loaded()[0].src, GOOGLE);
+ assert.equal(b.events().length, 1);
+ assert.deepEqual(b.events()[0], { event: 'cookieconsent_change', cookie_categories: ['necessary', 'analytics', 'marketing'], source_brand: 'example' });
+ assert.deepEqual(b.updates().at(-1), { analytics_storage: 'granted', ad_storage: 'granted', ad_user_data: 'granted', ad_personalization: 'granted', functionality_storage: 'granted', security_storage: 'granted' });
+ assert.deepEqual(b.calls, [['fbq', 'consent', 'grant'], ['ttq', 'grant']]);
+ assert.equal(b.reloads.length, 0);
+});
+
+test('gtm.js is queued on the dataLayer before the container is requested, once', () => {
+ const b = browser();
+ const d = decide(b, []);
+ d.first(['necessary', 'analytics']);
+ d.first(['necessary', 'analytics', 'marketing']);
+ const starts = b.window.dataLayer.filter((e) => (e as { event?: string }).event === 'gtm.js');
+ assert.equal(starts.length, 1);
+ assert.equal(typeof (starts[0] as { 'gtm.start': number })['gtm.start'], 'number');
+ assert.equal(b.loaded().length, 1);
+});
+
+test('the GTM start signal is sent once, after gtm.js is queued with the flag already set, and never on denial', () => {
+ const b = browser();
+ const d = decide(b, []);
+ d.first(['necessary']);
+ assert.deepEqual(b.signals, []);
+ assert.equal((b.window as { visitorPrefsGtm?: boolean }).visitorPrefsGtm, undefined);
+ d.first(['necessary', 'analytics']);
+ d.first(['necessary', 'analytics', 'marketing']);
+ const start = b.window.dataLayer.findIndex((e) => (e as { event?: string }).event === 'gtm.js');
+ assert.deepEqual(b.signals, [{ type: 'visitor-prefs:gtm', layer: start + 1, flag: true }]);
+ assert.equal((b.window as { visitorPrefsGtm?: boolean }).visitorPrefsGtm, true);
+});
+
+test('a decision changed before any tag runs carries source_brand and loads GTM', () => {
+ const b = browser();
+ const d = decide(b, []);
+ d.first(['necessary']);
+ d.give(['necessary', 'analytics'], ['analytics']);
+ assert.deepEqual(b.events().at(-1), { event: 'cookieconsent_change', cookie_categories: ['necessary', 'analytics'], source_brand: 'example' });
+ assert.equal(b.loaded().length, 1);
+ assert.equal(b.reloads.length, 0);
+ assert.equal(b.updates().at(-1).analytics_storage, 'granted');
+});
+
+test('every consent event names the brand; a page without one sends none', () => {
+ const b = browser();
+ decide(b, [], [], { sourceBrand: undefined }).first(['necessary']);
+ assert.deepEqual(b.events()[0], { event: 'cookieconsent_change', cookie_categories: ['necessary'] });
+});
+
+test('withdrawing while tags run denies the signals, silences the page and reloads once', () => {
+ const b = browser();
+ const d = decide(b, []);
+ d.first(['necessary', 'analytics', 'marketing']);
+ const events = b.events().length;
+ d.give(['necessary'], ['analytics', 'marketing']);
+ assert.equal(b.updates().at(-1).ad_storage, 'denied');
+ assert.equal(b.updates().at(-1).analytics_storage, 'denied');
+ assert.deepEqual(b.calls.slice(-2), [['fbq', 'consent', 'revoke'], ['ttq', 'revoke']]);
+ assert.equal(b.frames[0].removed, true);
+ const silence = b.appended.find((e) => e.tag === 'meta')!;
+ assert.equal(silence.httpEquiv, 'Content-Security-Policy');
+ assert.equal(silence.dataset.tsaSilence, '', 'external checkers recognise the module\'s own policy by this marker');
+ assert.match(silence.content!, /connect-src 'none'; img-src 'none'; script-src 'none'; frame-src 'none'/);
+ assert.equal(b.loaded().length, 1);
+ assert.equal(b.events().length, events, 'the reloaded page reports the decision once');
+ assert.deepEqual(b.reloads.length, 1);
+ assert.ok(b.reloads[0] > b.appended.indexOf(silence), 'the page is silenced before it is reloaded');
+ assert.equal(JSON.parse(b.store.get('ex_cc_v2')!).categories.length, 1, 'the reloaded page finds the new decision');
+});
+
+test('adding a category while tags run reloads without silencing the page', () => {
+ const b = browser();
+ const d = decide(b, []);
+ d.first(['necessary', 'analytics']);
+ d.give(['necessary', 'analytics', 'marketing'], ['marketing']);
+ assert.equal(b.reloads.length, 1);
+ assert.equal(b.appended.some((e) => e.tag === 'meta'), false);
+ assert.equal(b.updates().at(-1).ad_storage, 'granted');
+});
+
+test('a gateway path is preloaded, becomes the container only when it answers, and Google is the fallback', () => {
+ const answered = browser();
+ decide(answered, [], [], { gtmPath: '/gw/' }).first(['analytics']);
+ const preload = answered.appended.find((e) => e.rel === 'preload')!;
+ assert.deepEqual([preload.href, answered.loaded().length], ['/gw/?id=GTM-TEST123', 0]);
+ preload.onload?.();
+ assert.equal(answered.loaded()[0].src, '/gw/?id=GTM-TEST123');
+ assert.equal(answered.pending().length, 0, 'the timeout is cancelled by the answer');
+ answered.window.google_tag_manager['GTM-TEST123'] = {};
+ answered.loaded()[0].onload?.();
+ assert.equal(answered.loaded().length, 1);
+
+ const failed = browser();
+ decide(failed, [], [], { gtmPath: '/gw/' }).first(['analytics']);
+ failed.appended.find((e) => e.rel === 'preload')!.onerror?.();
+ assert.deepEqual(failed.loaded().map((e) => e.src), [GOOGLE]);
+
+ const notContainer = browser();
+ decide(notContainer, [], [], { gtmPath: '/gw/' }).first(['analytics']);
+ notContainer.appended.find((e) => e.rel === 'preload')!.onload?.();
+ notContainer.loaded()[0].onload?.();
+ assert.deepEqual(notContainer.loaded().map((e) => e.src), ['/gw/?id=GTM-TEST123', GOOGLE]);
+});
+
+test('a gateway that does not answer in 3 s is dropped for good: a late answer cannot start a second container', () => {
+ const b = browser();
+ decide(b, [], [], { gtmPath: '/gw/' }).first(['analytics']);
+ const preload = b.appended.find((e) => e.rel === 'preload')!;
+ const [timer] = b.pending();
+ assert.equal(timer.ms, 3000);
+ timer.fn();
+ assert.equal(preload.removed, true);
+ assert.deepEqual(b.loaded().map((e) => e.src), [GOOGLE]);
+ preload.onload?.();
+ preload.onerror?.();
+ assert.deepEqual(b.loaded().map((e) => e.src), [GOOGLE]);
+});
+
+test('clicks in the banner pause the Pixel and resume it only while marketing is accepted', () => {
+ for (const accepted of [true, false]) {
+  const b = browser();
+  consent(b).pausePixelOnClicks(() => accepted);
+  const click = (inside: boolean) => b.clicks[0]({ target: { closest: (selector: string) => (inside && selector === '#cc-main' ? {} : null) } });
+  click(false);
+  assert.deepEqual(b.calls, []);
+  click(true);
+  assert.deepEqual(b.calls, [['fbq', 'consent', 'revoke']]);
+  b.timers[0].fn();
+  assert.deepEqual(b.calls.at(-1), accepted ? ['fbq', 'consent', 'grant'] : ['fbq', 'consent', 'revoke']);
+ }
+});
+
+test('stored decision restores the same consent record, revision and expiry', () => {
+ const saved = cookie(['necessary'], { revision: 2 });
+ const b = browser({ stored: JSON.stringify(saved) });
+ consent(b, { revision: 2 }).restore();
+ assert.equal(b.writes.length, 1);
+ const [pair, ...attrs] = b.writes[0].split('; ');
+ assert.deepEqual(JSON.parse(decodeURIComponent(pair.slice('ex_consent='.length))), saved);
+ assert.ok(attrs.includes(`expires=${new Date(saved.expirationTime).toUTCString()}`));
+ assert.ok(attrs.includes('Domain=.example.org'));
+});
+
+test('decision is saved for later restore whenever consent is reported or changed', () => {
+ const b = browser();
+ const d = decide(b, []);
+ const saved = cookie(['necessary']);
+ consent(b).options().onConsent?.({ cookie: saved } as never);
+ assert.deepEqual(JSON.parse(b.store.get('ex_cc_v2')!), saved);
+ d.first(['necessary', 'analytics']);
+ d.give(['necessary'], ['analytics']);
+ assert.equal(JSON.parse(b.store.get('ex_cc_v2')!).categories.length, 1);
+});
+
+test('without cookie.storageKey the decision stays in the cookie only', () => {
+ const b = browser({ stored: JSON.stringify(cookie(['analytics'])) });
+ const before = b.store.get('ex_cc_v2');
+ const site = { cookie: { name: 'ex_consent', domain: 'example.org' } };
+ consent(b, site).restore();
+ consent(b, site).options().onConsent?.({ cookie: cookie(['necessary']) } as never);
+ assert.equal(b.writes.length, 0);
+ assert.equal(b.store.size, 1);
+ assert.equal(b.store.get('ex_cc_v2'), before);
+});
+
+test('expired, legacy or present decisions are not restored', () => {
+ for (const stored of [JSON.stringify(cookie(['analytics'], { expirationTime: Date.now() - 1 })), JSON.stringify(['analytics']), 'broken']) {
+  const b = browser({ stored });
+  consent(b).restore();
+  assert.equal(b.writes.length, 0, stored);
+  assert.equal(b.store.size, 0, stored);
+ }
+ const present = browser({ stored: JSON.stringify(cookie(['analytics'])), cookie: 'ex_consent=x' });
+ consent(present).restore();
+ assert.equal(present.writes.length, 0);
+});
+
+test('a decision of another revision is restored unchanged, so the library asks again', () => {
+ const saved = cookie(['necessary'], { revision: 1 });
+ const b = browser({ stored: JSON.stringify(saved) });
+ const site = consent(b, { revision: 4 });
+ site.restore();
+ assert.equal(JSON.parse(decodeURIComponent(b.writes[0].split('; ')[0].slice('ex_consent='.length))).revision, 1);
+ assert.notEqual(site.options().revision, 1);
+});
+
+/** Two hosts under one cookie domain: the cookie is common, localStorage is each host's own. */
+const pair = (extra: SiteConsentConfig = {}) => {
+ const stored: Record<string, string | undefined> = {};
+ const jar = { cookie: '' };
+ /** One page view; `answer` is what the visitor chooses in the banner or its settings. */
+ const visit = (host: string, answer?: string[]) => {
+  const b = browser({ host, cookie: jar.cookie, stored: stored[host] });
+  const site = consent(b, extra);
+  site.start();
+  site.restore();
+  jar.cookie = b.writes.at(-1)?.split('; ')[0] ?? jar.cookie;
+  const asked = !jar.cookie;
+  if (answer) jar.cookie = `ex_consent=${encodeURIComponent(JSON.stringify(cookie(answer)))}`;
+  if (jar.cookie) site.options().onConsent?.({ cookie: JSON.parse(decodeURIComponent(jar.cookie.slice('ex_consent='.length))) } as never);
+  stored[host] = b.store.get('ex_cc_v2');
+  return { asked, measured: b.loaded().length > 0 };
+ };
+ return { jar, stored, visit };
+};
+const [A, B] = ['www.example.org', 'shop.example.org'];
+const YES = ['necessary', 'analytics'];
+const NO = ['necessary'];
+
+for (const accepted of [YES, ['necessary', 'marketing']]) {
+ test(`a later refusal on another host is not overridden by the stored ${accepted[1]} consent`, () => {
+  const { jar, stored, visit } = pair();
+  visit(A, accepted);
+  visit(B, NO);
+  jar.cookie = '';
+  assert.deepEqual(visit(A), { asked: true, measured: false });
+  assert.equal(stored[A], undefined);
+ });
+}
+
+test('a stored refusal comes back without a question, whatever was accepted elsewhere later', () => {
+ const { jar, visit } = pair();
+ visit(B, NO);
+ visit(A, YES);
+ jar.cookie = '';
+ assert.deepEqual(visit(B), { asked: false, measured: false });
+});
+
+test('after the cookie is gone another host asks, and its answer holds for both', () => {
+ const { jar, visit } = pair();
+ visit(A, YES);
+ jar.cookie = '';
+ assert.deepEqual(visit(B, NO), { asked: true, measured: false });
+ assert.deepEqual(visit(A), { asked: false, measured: false });
+});
+
+test('a single site without cookie.domain restores a consent without a question', () => {
+ const { jar, visit } = pair({ cookie: { name: 'ex_consent', storageKey: 'ex_cc_v2' } });
+ visit(A, YES);
+ jar.cookie = '';
+ assert.deepEqual(visit(A), { asked: false, measured: true });
+});
+
+test('library options keep revision, opt-in categories, document language and the brand cookie', () => {
+ const b = browser({ lang: 'pl-PL', host: 'preview.other.test' });
+ const options = consent(b, { revision: 3 }).options();
+ assert.equal(Math.floor(options.revision! / 10), 1 + 3);
+ assert.equal(options.language?.default, 'pl');
+ assert.equal(options.cookie?.name, 'ex_consent');
+ assert.equal(options.cookie?.domain, 'preview.other.test');
+ assert.equal(options.categories?.analytics?.enabled, false);
+ assert.equal(options.categories?.marketing?.enabled, false);
+ assert.deepEqual(options.categories?.necessary, { enabled: true, readOnly: true });
+ assert.equal(options.onFirstConsent, undefined);
+ assert.equal(consent(browser({ lang: 'de' })).options().language?.default, 'pl');
+});
+
+const FORGET = { forgetPath: '/_c/forget' };
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+/** One page view: a stored decision is reported on load; `first` is the visitor's first answer. */
+const view = (b: ReturnType<typeof browser>, extra: SiteConsentConfig = FORGET) => {
+ const site = consent(b, extra);
+ site.start();
+ const options = site.options();
+ return {
+  stored: (categories: string[]) => options.onConsent?.({ cookie: cookie(categories) } as never),
+  first: (categories: string[]) => { options.onFirstConsent?.({ cookie: cookie(categories) } as never); options.onConsent?.({ cookie: cookie(categories) } as never); },
+  change: (categories: string[], changedCategories: string[]) => options.onChange?.({ cookie: cookie(categories), changedCategories } as never),
+ };
+};
+const urls = (b: ReturnType<typeof browser>) => b.sent.map((request) => request.url);
+const owes = (b: ReturnType<typeof browser>) => b.store.has('ex_consent_forget');
+
+test('a first refusal asks the server to expire the cookies of the refused categories, before any tag', async () => {
+ for (const [accepted, query] of [[['necessary'], 'analytics&marketing'], [['necessary', 'analytics'], 'marketing'], [['necessary', 'marketing'], 'analytics']] as const) {
+  const b = browser();
+  view(b).first([...accepted]);
+  await settled();
+  assert.deepEqual(urls(b), [`/_c/forget?${query}`]);
+  assert.deepEqual([b.sent[0].method, b.sent[0].keepalive], ['POST', true]);
+  assert.ok(b.appended.slice(0, b.sent[0].scripts).every((e) => !/googletagmanager/.test(e.src ?? '')), 'sent before the container is requested');
+  assert.equal(owes(b), false);
+ }
+});
+
+test('accepting everything, and a later page view of someone who refused, send nothing', async () => {
+ const accepted = browser();
+ view(accepted).first(['necessary', 'analytics', 'marketing']);
+ const refused = browser();
+ view(refused).stored(['necessary']);
+ await settled();
+ assert.deepEqual([urls(accepted), urls(refused), owes(accepted)], [[], [], false]);
+});
+
+test('a withdrawal while tags run sends nothing from that page; the fresh page does', async () => {
+ const b = browser();
+ const page = view(b);
+ page.first(['necessary', 'analytics', 'marketing']);
+ page.change(['necessary'], ['analytics', 'marketing']);
+ await settled();
+ assert.deepEqual([urls(b), owes(b), b.reloads.length], [[], true, 1]);
+ const fresh = browser({ owed: true });
+ view(fresh).stored(['necessary']);
+ await settled();
+ assert.deepEqual([urls(fresh), owes(fresh)], [['/_c/forget?analytics&marketing'], false]);
+});
+
+test('a category added while tags run owes nothing', () => {
+ const b = browser();
+ const page = view(b);
+ page.first(['necessary', 'analytics']);
+ b.store.delete('ex_consent_forget');
+ page.change(['necessary', 'analytics', 'marketing'], ['marketing']);
+ assert.equal(owes(b), false);
+});
+
+test('a request that fails is made again on the next page view', async () => {
+ for (const answer of [0, 404, 200]) {
+  const b = browser({ owed: true, answer });
+  view(b).stored(['necessary']);
+  await settled();
+  assert.deepEqual([b.sent.length, owes(b)], [1, true], String(answer));
+ }
+});
+
+test('without the path from the Worker nothing is sent or remembered', async () => {
+ const b = browser();
+ const page = view(b, {});
+ page.first(['necessary', 'analytics']);
+ page.change(['necessary'], ['analytics']);
+ await settled();
+ assert.deepEqual([urls(b), owes(b)], [[], false]);
+});

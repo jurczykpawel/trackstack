@@ -1,0 +1,34 @@
+{
+ "builtInVariable": [
+  {"type":"containerVersion"},
+  {"type":"debugMode"},
+  {"type":"containerId"},
+  {"type":"eventName"},
+  {"type":"requestPath"},
+  {"type":"requestMethod"},
+  {"type":"clientName"},
+  {"type":"queryString"}
+ ],
+ "customTemplate": [
+  {"name":"Event Data","templateFile":"event-data.tpl"},
+  {"name":"Facebook Conversion API","templateFile":"facebook-capi.tpl"}
+ ],
+ "client": [
+  {"name":"GA4","type":"gaaw_client","parameter":[{"type":"boolean","key":"activateDefaultPaths","value":"true"},{"type":"template","key":"cookieManagement","value":"server"},{"type":"template","key":"cookieName","value":"FPID"},{"type":"template","key":"cookieDomain","value":"auto"},{"type":"template","key":"cookiePath","value":"/"},{"type":"template","key":"cookieMaxAgeInSec","value":"63072000"}]}
+ ],
+ "variable": [
+  {"name":"EVD - x-ga-measurement_id","type":"cvt:Event Data","parameter":[{"type":"template","key":"keyPath","value":"x-ga-measurement_id"}]},
+  {"name":"EVD - meta_event_id","type":"cvt:Event Data","parameter":[{"type":"template","key":"keyPath","value":"meta_event_id"}]},
+  {"name":"Const - Pixel ${label}","type":"c","parameter":[{"type":"template","key":"value","value":"${pixel}"}]},
+  {"name":"Const - Meta CAPI Token ${label}","type":"c","parameter":[{"type":"template","key":"value","value":"${capi_token}"}]}
+ ],
+ "trigger": [
+  {"name":"All Events","type":"customEvent","customEventFilter":[{"type":"matchRegex","parameter":[{"type":"template","key":"arg0","value":"{{_event}}"},{"type":"template","key":"arg1","value":".*"}]}]},
+  {"name":"Has Meta event ID","type":"customEvent","customEventFilter":[{"type":"matchRegex","parameter":[{"type":"template","key":"arg0","value":"{{_event}}"},{"type":"template","key":"arg1","value":".*"}]}],"filter":[{"type":"matchRegex","parameter":[{"type":"template","key":"arg0","value":"{{EVD - meta_event_id}}"},{"type":"template","key":"arg1","value":".+"}]},{"type":"matchRegex","parameter":[{"type":"template","key":"arg0","value":"{{EVD - meta_event_id}}"},{"type":"template","key":"arg1","value":"^(undefined|null)$"},{"type":"boolean","key":"negate","value":"true"}]}]},
+  {"name":"${label} - All Events","type":"customEvent","customEventFilter":[{"type":"matchRegex","parameter":[{"type":"template","key":"arg0","value":"{{_event}}"},{"type":"template","key":"arg1","value":".*"}]}],"filter":[{"type":"equals","parameter":[{"type":"template","key":"arg0","value":"{{EVD - x-ga-measurement_id}}"},{"type":"template","key":"arg1","value":"${ga4}"}]},{"type":"matchRegex","parameter":[{"type":"template","key":"arg0","value":"{{EVD - meta_event_id}}"},{"type":"template","key":"arg1","value":".+"}]},{"type":"matchRegex","parameter":[{"type":"template","key":"arg0","value":"{{EVD - meta_event_id}}"},{"type":"template","key":"arg1","value":"^(undefined|null)$"},{"type":"boolean","key":"negate","value":"true"}]}]}
+ ],
+ "tag": [
+  {"name":"GA4 - Forward Events","type":"sgtmgaaw","firingTriggerId":["All Events"],"blockingTriggerId":["Has Meta event ID"],"consentSettings":{"consentStatus":"notSet"}},
+  {"name":"${label} - Facebook Conversion API","type":"cvt:Facebook Conversion API","parameter":[{"type":"template","key":"logType","value":"no"},{"type":"template","key":"adStorageConsent","value":"required"},{"type":"boolean","key":"generateFbp","value":"true"},{"type":"boolean","key":"overrideCookieDomain","value":"false"},{"type":"template","key":"accessToken","value":"{{Const - Meta CAPI Token ${label}}}"},{"type":"boolean","key":"useAppSecretProof","value":"false"},{"type":"template","key":"inheritEventName","value":"inherit"},{"type":"template","key":"actionSource","value":"website"},{"type":"template","key":"pixelId","value":"{{Const - Pixel ${label}}}"},{"type":"boolean","key":"useHttpOnlyCookie","value":"false"},{"type":"template","key":"itemIdKey"},{"type":"boolean","key":"useOptimisticScenario","value":"false"},{"type":"template","key":"bigQueryLogType","value":"no"},{"type":"boolean","key":"enableMultipixelSetup","value":"false"},{"type":"boolean","key":"enableEventEnhancement","value":"true"},{"type":"list","key":"serverEventDataList","list":[{"type":"map","map":[{"type":"template","key":"name","value":"event_id"},{"type":"template","key":"value","value":"{{EVD - meta_event_id}}"}]}]}],"firingTriggerId":["${label} - All Events"],"tagFiringOption":"oncePerEvent","consentSettings":{"consentStatus":"notSet"}}
+ ]
+}

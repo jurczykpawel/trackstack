@@ -1,0 +1,40 @@
+{
+  "name": "trackstack",
+  "license": "Elastic-2.0",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "exports": {
+    "./operations": "./operations.ts",
+    "./license": "./licensing/limit.ts"
+  },
+  "scripts": {
+    "build": "tsx scripts/build.ts",
+    "test": "tsx --test test/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "pretest:browser": "npm run build",
+    "test:browser": "playwright test",
+    "vendor": "tsx scripts/vendor-site-consent.ts",
+    "gtm": "tsx gtm/cli.ts",
+    "trackstack": "tsx cli.ts",
+    "schema": "tsx scripts/schema.ts"
+  },
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "tldts": "^7.6.6",
+    "vanilla-cookieconsent": "3.3.1",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^26.6.11",
+    "tsx": "^4.20.0",
+    "typescript": "^7.0.2"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
+  }
+}
