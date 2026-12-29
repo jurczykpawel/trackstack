@@ -14,7 +14,7 @@
     "add-version": "node scripts/add-version.mjs"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "tldts": "^7.6.10",
     "tsx": "^4.23.16",
     "typescript": "^7.0.2",
