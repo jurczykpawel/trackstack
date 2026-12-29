@@ -170,8 +170,9 @@ test('a refusal on the fallback copy reaches the log when the server is back', a
   await page.goto(SITE);
   await button(page, 'Reject all').click();
   await expect.poll(consent).toEqual(['necessary']);
+  // CookieConsent saves the cookie at once and announces the choice a frame later.
+  await expect.poll(async () => (await queue(page)).length).toBe(1);
   const pending = await queue(page);
-  expect(pending).toHaveLength(1);
   await expect.poll(() => delivered).toEqual(pending);
   await page.waitForLoadState('networkidle');
   expect([stored.size, forgotten, await hasCookie()]).toEqual([0, [502], true]);

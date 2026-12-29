@@ -1,6 +1,6 @@
 # cookiestack-edge
 
-A Cloudflare Worker that serves the `site-consent` module from the site's own domain (`/_c/consent.js`), in the version and with the settings assigned to each host. The code is here; an **instance** is a directory holding only data, passed with `--instance`. Example: `../examples/client/`.
+A Cloudflare Worker, or a small Node.js server on your own machine, that serves the `site-consent` module from the site's own domain (`/_c/consent.js`), in the version and with the settings assigned to each host. The code is here; an **instance** is a directory holding only data, passed with `--instance`. Example: `../examples/client/`.
 
 Run the commands below in this directory after `npm ci` here and in the repository root. Requires Node.js 26+.
 
@@ -121,7 +121,7 @@ It is what an entry of the [consent log](#consent-log) points at. `versions/text
 
 ## Consent log
 
-Off by default. With it, every choice of a visitor becomes one row in a D1 database in your own Cloudflare account. It needs module 0.5.0 or newer; `check` names the one that does not.
+Off by default. With it, every choice of a visitor becomes one row in a database of yours: D1 in your own Cloudflare account, or SQLite on your own server (`hosting.type: "server"`, where the steps, reading and removal of one person and backups are in [path C](../docs/client-setup.md#4a-path-c-your-own-server-with-docker)). The rest of this section describes Cloudflare; what is stored, for how long and the route are the same on both. It needs module 0.5.0 or newer; `check` names the one that does not.
 
 `npm run trackstack -- publish` in the repository root does steps 1 and 2 itself when `consentLog` is set and `hosting.databaseId` is missing. By hand:
 
