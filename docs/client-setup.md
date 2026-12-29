@@ -202,6 +202,7 @@ shop.example.org {
 	handle_errors 502 503 504 {
 		@copy path /_c/consent.js
 		handle @copy {
+			header Cache-Control "public, max-age=300"
 			file_server {
 				status 200
 			}
@@ -231,6 +232,8 @@ location @consent_copy {
 ```
 
 When Cloudflare or another proxy stands before your web server, set `CLIENT_IP_HEADER=cf-connecting-ip` (or that proxy's header) in `.env`; otherwise all visitors behind it share one limit. Set it only when your server accepts traffic from that proxy alone, because anyone else can write the header themselves.
+
+Behind Cloudflare, the zone setting **Browser Cache TTL** can make browsers keep the banner longer than the five minutes it asks for. Choose "Respect Existing Headers" to have changes reach returning visitors sooner.
 
 **After every change** to the instance, run `check` and `publish` (or `deploy`). Copy only `server.mjs` and `compose.yaml` as above, refresh the fallback copy on each site and run `docker compose up -d --force-recreate` (or restart Node with the same `CONSENT_DB`). Then run `status` and commit. The Docker log database stays in its volume. `docker compose down -v` deletes it.
 
