@@ -7,6 +7,7 @@ CookieStack is the consent module of TrackStack. Use Node.js 26+ and TypeScript;
 - Never run optional services without valid consent.
 - Free publication allows one consent group and one registrable domain, including explicitly allowed subdomains. No automatic consent transfer across unrelated hosts.
 - Test first. Tests use temporary databases and the invented instance in `test/fixtures/client/`; no test touches a real Google or Cloudflare account.
+- Update the page that describes a behaviour in the same pull request; CI checks it. Before a release follow "Release" in `CONTRIBUTING.md`, including the full reading of the documentation.
 - No production changes or deploys without the approval of the instance owner.
 
 ## Commands
