@@ -16,18 +16,18 @@ export function withoutSignIn(address: string): string {
   const [path, query] = base.split(/(\?.*)/s);
   const search = split(query);
   const hash = split(fragment);
-  // Before the ? of a #/ route, state applies only to a code in that same path.
+  // A state in a #/ route path does not qualify a discount code in that route's query.
   const first = hash.findIndex(({ mark }) => mark === '?' || mark === '#');
   const routeEnd = fragment?.startsWith('#/') && hash[first]?.mark === '?' ? first : 0;
   const hasState = (pieces: typeof hash) => pieces.some(({ key }) => key === 'state');
-  const oauth = hasState(search) || hasState(hash.slice(routeEnd));
-  const routeState = hasState(hash.slice(0, routeEnd));
+  const oauth = hasState(search) || hasState(hash);
+  const routeOAuth = hasState(search) || hasState(hash.slice(routeEnd));
 
-  const clean = (pieces: typeof hash, localEnd = 0) => {
+  const clean = (pieces: typeof hash, routeQuery = pieces.length) => {
     let out = '', dropped = '';
     for (const [i, { mark, text, key }] of pieces.entries()) {
       if (dropped && (mark !== '&' || !text)) continue;
-      if (SIGN_IN.includes(key) || (key === 'code' && (oauth || i < localEnd))) {
+      if (SIGN_IN.includes(key) || (key === 'code' && (i < routeQuery ? oauth : routeOAuth))) {
         if (mark === '#/') out = mark;
         dropped ||= mark;
         continue;
@@ -37,5 +37,5 @@ export function withoutSignIn(address: string): string {
     }
     return out;
   };
-  return path + clean(search) + clean(hash, routeState ? routeEnd : 0);
+  return path + clean(search) + clean(hash, routeEnd);
 }

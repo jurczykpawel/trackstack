@@ -603,6 +603,8 @@ test('a sign-in parameter in a second parameter list is removed', () => {
   ['/#/a?x=1&y=2#state=s&code=KEY', '/#/a?x=1&y=2#state=s'],
   ['/#/a&state=s#code=KEY', '/#/a&state=s'],
   ['/#/a&state=s&code=KEY?more', '/#/a&state=s'],
+  ['/?code=KEY#/a&state=s?token=KEY', '/#/a&state=s'],
+  ['/?code=KEY#/state=s?x=1', '/#/state=s?x=1'],
   ['/#/callback?x=1#%74oken=A?B#C&y=%2f', '/#/callback?x=1#y=%2f'],
   ['/?token=KEY#section', '/#section'],
  ];
