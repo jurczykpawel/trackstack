@@ -50,7 +50,7 @@ if (window.visitorPrefsGtm) flush(); else window.addEventListener('visitor-prefs
 
 ## Plain script (WooCommerce, static sites)
 
-`npm run build`, then `npm run vendor -- <dir> --script` copies one file, `visitor-prefs.js` (about 22 kB gzip, banner CSS included, version and checksum in its header). Put the config and the file as early in `<head>` as possible, the script synchronous (no `defer`/`async`):
+`npm run build`, then `npm run vendor -- <dir> --script` copies one file, `visitor-prefs.js` (about 24 kB gzip, banner CSS included, version and checksum in its header). Put the config and the file as early in `<head>` as possible, the script synchronous (no `defer`/`async`):
 
 ```html
 <script type="application/json" id="visitor-prefs-config">{"sourceBrand":"example","gtmId":"GTM-XXXXXXX","tools":["ga4"],"sgtmOrigins":[],"policyHref":"/privacy","cookie":{"name":"example_consent"}}</script>

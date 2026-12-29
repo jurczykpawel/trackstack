@@ -23,7 +23,7 @@ npx playwright install chromium && npm run test:browser
 
 ## Release
 
-1. Read the changes since the last tag (`git log v1.0.0..main`) next to the pages they touch, and check every `Docs: none` reason.
+1. Read the changes since the last tag (`git log <last tag>..main`) next to the pages they touch, and check every `Docs: none` reason.
 2. Read `README.md`, `docs/`, `skills/trackstack/SKILL.md` and the READMEs of the packages from top to bottom and check every statement against the code: commands, fields, versions, limits, what is free, the screenshot. Follow the quick start in a fresh clone. Fix what is stale in a pull request before the tag.
 3. Rename "Unreleased" in `CHANGELOG.md` to the new version and set the same `version` in `package.json`.
 4. Tag the commit on `main` with green CI and publish the release with that changelog section.

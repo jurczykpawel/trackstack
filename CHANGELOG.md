@@ -2,7 +2,7 @@
 
 Changes of the consent module are listed in [packages/site-consent/README.md](packages/site-consent/README.md).
 
-## Unreleased
+## 1.1.0
 
 - **Your own server:** `"hosting": { "type": "server" }` gives what Cloudflare gives without it: `publish` writes `dist/server/` with one `server.mjs` and a `compose.yaml`, which serve the banner, expire the measurement server's cookies after a refusal and keep the consent log in SQLite. One person is read and erased with `node server.mjs decisions|erase <consentId>`.
 
