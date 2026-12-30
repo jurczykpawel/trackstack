@@ -37,7 +37,7 @@ This text covers only the consent log. Your policy must also name the controller
 3. Read the entries for that number. For deletion, erase them and read again to check that none remain.
 4. Reply promptly and within [one month of the request](https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng#art_12). Give the result and, for deletion, when the last backup containing the entries expires.
 
-**Cloudflare D1.** Set `CLOUDFLARE_API_TOKEN` (a key with D1 Edit) and `CLOUDFLARE_ACCOUNT_ID`. Replace `<database>` with the name of the database and `<consentId>` with the whole choice number in lowercase. Run the first command to read. Run the second only for deletion, then the first again.
+**Cloudflare D1.** Set `CLOUDFLARE_API_TOKEN` (a key with D1 Edit) and `CLOUDFLARE_ACCOUNT_ID`. Replace `<database>` with the name of the database (`<worker>-consent-log` when `publish` made it, with `worker` from `instance.json`) and `<consentId>` with the whole choice number in lowercase. Run the first command to read. Run the second only for deletion, then the first again.
 
 ```sh
 npx wrangler d1 execute <database> --remote --command "SELECT *, datetime(received / 1000, 'unixepoch') AS received_utc FROM decisions WHERE consent_id = '<consentId>' ORDER BY action <> 'first', received"

@@ -2,9 +2,9 @@
 
 Changes of the consent module are listed in [packages/site-consent/README.md](packages/site-consent/README.md).
 
-## Unreleased
+## 1.2.0
 
-- **Consent module 0.6.0:** the consent log holds consents and their withdrawals, not first or repeated refusals. The browser keeps no queue: an entry that could not be sent waits only in the open page, so during an outage a single consent or withdrawal can have no entry, while the choice itself works. The settings show the choice number. The route answers a first refusal from an older module with 204 and stores nothing.
+- **Consent module 0.6.0:** the consent log holds consents and their withdrawals, not first or repeated refusals. The browser keeps no queue: an entry that could not be sent waits only in the open page, so during an outage a single consent or withdrawal can have no entry, while the choice itself works. The settings show the choice number. The route answers a first refusal from an older module with 204 and stores nothing. To use it, set `"moduleVersion": "0.6.0"` in `instance.json` and publish.
 - **An example for your own server:** `examples/server` is a complete instance for `"hosting": { "type": "server" }` with a consent log, a measurement server and containers made by `publish`.
 - **Consent log by hand:** the instructions create the D1 database in the EU jurisdiction, as `publish` does.
 - **A guide to the consent log for site owners:** [text for the privacy policy](docs/consent-log-policy.md) in English and Polish, and the commands that answer a visitor's request to see or delete their entries.
