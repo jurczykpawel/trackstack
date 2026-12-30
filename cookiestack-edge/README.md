@@ -17,9 +17,9 @@ Run the commands below in this directory after `npm ci` here and in the reposito
 - `hosting` says where the banner lives:
 
   ```json
-  { "schemaVersion": 1, "hosting": { "type": "cloudflare", "worker": "mybrand-consent", "account_id": "<Account ID>", "databaseId": "<D1 database, for a consent log>" }, "moduleVersion": "0.5.0", "consentLog": { "days": 400 } }
-  { "schemaVersion": 1, "hosting": { "type": "server" }, "moduleVersion": "0.5.0", "consentLog": {} }
-  { "schemaVersion": 1, "hosting": { "type": "files" }, "moduleVersion": "0.5.0" }
+  { "schemaVersion": 1, "hosting": { "type": "cloudflare", "worker": "mybrand-consent", "account_id": "<Account ID>", "databaseId": "<D1 database, for a consent log>" }, "moduleVersion": "0.5.1", "consentLog": { "days": 400 } }
+  { "schemaVersion": 1, "hosting": { "type": "server" }, "moduleVersion": "0.5.1", "consentLog": {} }
+  { "schemaVersion": 1, "hosting": { "type": "files" }, "moduleVersion": "0.5.1" }
   ```
 
   `cloudflare` is the Worker described here; `databaseId` is needed only with `consentLog`. `server` runs the same code on your own machine (`server/`): `deploy` writes `dist/server/` (`server.mjs`, `compose.yaml`) without a token, `build` writes only `hosts/`, the log is a SQLite file there, and `gtmPath` is rejected ([setup](../docs/client-setup.md#4a-path-c-your-own-server-with-docker)). `files` is any web server: `build` writes `hosts/<host>/_c/consent.js` for you to upload; `deploy`, `status` (without `--copies`) and the gateway commands are refused, publication from code publishes the Tag Manager containers only, and `gtmPath` and `consentLog` are unavailable with static files. The older notation (`worker` and `account_id` at the top, `consentLog.databaseId`) still loads and means `cloudflare`; a file uses one of the two, not both.

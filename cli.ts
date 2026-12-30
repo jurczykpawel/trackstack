@@ -139,11 +139,14 @@ async function hostStates(loaded: Instance, get: typeof fetch) {
 
 const line = (name: string, matches: boolean) => console.log(`${name}: ${matches ? 'ok' : 'DIFFERENT'}`);
 
-/** Prints every host, container and measurement server; `ok` when all answer as published and the files have not moved on. */
-async function report(dir: string, loaded: Instance, targets: ReturnType<typeof liveTargets>) {
+/**
+ * Prints every host, container and measurement server; `ok` when all answer as published and the files have not moved on.
+ * `seen`: what the wait after a publication saw. Asked again, a place of the network that still holds the old file could answer.
+ */
+async function report(dir: string, loaded: Instance, targets: ReturnType<typeof liveTargets>, seen?: Awaited<ReturnType<typeof hostStates>>) {
   const { published, draft, containers } = await status(dir, targets);
   if (published === undefined) { console.log('Nothing is published from this directory yet.'); return { ok: false, matches: false, containersMatch: false, draft, silent: [] }; }
-  const hosts = await hostStates(loaded, targets.fetch);
+  const hosts = seen ?? await hostStates(loaded, targets.fetch);
   for (const { host, matches } of hosts) line(host, matches);
   for (const { brand, kind, container, matches } of containers) line(`${brand} ${kind} ${container}`, matches);
   const silent: string[] = [];
@@ -185,6 +188,7 @@ async function publication(dir: string) {
   const published = loadFiles(dir, done.files);
   // A resume may find another draft: the hosts of a Worker are compared with what went out.
   if (!files) loaded = published.loaded;
+  let seen: Awaited<ReturnType<typeof hostStates>> | undefined;
   if (files && loaded.entries.length) {
     // These files are the publication, and after --resume the draft may hold more than what was admitted.
     await admit(dir, contentOf(filesOf(dir)), { write: true });
@@ -192,11 +196,15 @@ async function publication(dir: string) {
     console.log('Upload each file to its host (Content-Type: text/javascript; charset=utf-8, Cache-Control: public, max-age=300):');
     for (const { host } of loaded.entries) console.log(`  ${join(dir, 'dist', 'hosts', host, CONSENT_PATH)} -> https://${host}${CONSENT_PATH}`);
   } else if (!own) {
+    seen = await hostStates(loaded, targets.fetch);
     // Up to 60 s for the hosts to hand out the new file.
     const until = Date.now() + 60_000;
-    while (Date.now() < until && !(await hostStates(loaded, targets.fetch)).every((one) => one.matches)) await new Promise((next) => setTimeout(next, 3000));
+    while (Date.now() < until && !seen.every((one) => one.matches)) {
+      await new Promise((next) => setTimeout(next, 3000));
+      seen = await hostStates(loaded, targets.fetch);
+    }
   }
-  const { ok, matches, containersMatch, draft, silent } = await report(dir, loaded, targets);
+  const { ok, matches, containersMatch, draft, silent } = await report(dir, loaded, targets, seen);
   const foreign = await foreignTags(published.brands, targets.gtm), second = await secondForwards(published.brands, targets.gtm);
   // Only a key that is in use: it sends from a server container, or it has just made the pixel.
   const pixels = await pixelNotes([...published.brands.values()].filter((one) => one.capi_token_entry && (one.server || meta?.made.has(one.meta_pixel_id))), secret);

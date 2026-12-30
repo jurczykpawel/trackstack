@@ -178,8 +178,11 @@ globalThis.fetch = (async (input: string | URL, init: RequestInit = {}) => {
     const entry = state.entries?.find((e: any) => e.host === url.host);
     const routed = state.routes.some((r: any) => r.pattern === `${url.host}/_c/*` && r.script === 'example-consent');
     if (state.hosted?.[url.host]) answer = new Response(readFileSync(state.hosted[url.host], 'utf8'));
+    // A place that still holds the previous file answers after the first new one.
+    else if (entry && state.olderAfterNew?.includes(url.host)) answer = new Response('older', { headers: { 'x-cookiestack': entry.version } });
     else answer = entry && routed ? new Response(liveFile(entry), { headers: { 'x-cookiestack': entry.version } }) : new Response('', { status: 404 });
   }
+  if (state.turnsOlder === url.host && answer.ok && state.writes.some((one: string) => one.includes('workers/scripts'))) state.olderAfterNew = [url.host];
   write(state);
   return answer;
 }) as typeof fetch;

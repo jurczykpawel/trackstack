@@ -2,6 +2,11 @@
 
 Changes of the consent module are listed in [packages/site-consent/README.md](packages/site-consent/README.md).
 
+## 1.1.1
+
+- **Consent module 0.5.1:** sign-in parameters in the page address are kept out of what Umami (2.18 or newer) sends, GTM waits until the application has removed them, and tags read the previous page's address without them.
+- **`publish` on Cloudflare:** a host that has already handed out the new banner is no longer reported as `DIFFERENT`, with exit code 1, because another location still had the previous one.
+
 ## 1.1.0
 
 - **Your own server:** `"hosting": { "type": "server" }` gives what Cloudflare gives without it: `publish` writes `dist/server/` with one `server.mjs` and a `compose.yaml`, which serve the banner, expire the measurement server's cookies after a refusal and keep the consent log in SQLite. One person is read and erased with `node server.mjs decisions|erase <consentId>`.

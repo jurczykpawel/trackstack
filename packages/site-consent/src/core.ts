@@ -1,4 +1,5 @@
 import type { CookieConsentConfig, CookieValue } from 'vanilla-cookieconsent';
+import { withoutSignIn } from './address.js';
 import { consentCategories, consentModeUpdate, cookieConsentOptions, cookieDomain, type ResolvedSite } from './config.js';
 import { createLog } from './log.js';
 import { langKey } from './text.js';
@@ -12,12 +13,16 @@ type Page = Window & {
   ttq?: { grantConsent?: () => void; revokeConsent?: () => void };
   /** Set by gtm.js, one entry per running container. */
   google_tag_manager?: Record<string, unknown>;
+  /** Umami calls it by name before it sends (`data-before-send`, Umami 2.18+). */
+  visitorPrefsAddress?: (type: string, payload?: Record<string, unknown>) => unknown;
 };
 type Saved = Pick<CookieValue, 'categories' | 'consentId' | 'expirationTime'>;
 type Decision = { cookie: CookieValue; changedCategories?: string[] };
 
 /** How long the page's own gateway path may take before the container comes from Google instead. */
 const GTM_PATH_TIMEOUT_MS = 3000;
+/** How often GTM looks again while the address still holds a sign-in parameter. */
+const ADDRESS_CHECK_MS = 500;
 
 export function createConsent(site: ResolvedSite, page: Page) {
   const { cookie, forgetPath, gtmId, gtmPath, sourceBrand, umami } = site;
@@ -25,6 +30,9 @@ export function createConsent(site: ResolvedSite, page: Page) {
   const { hostname, protocol } = page.location;
   const { shared, domain } = cookieDomain(site, hostname);
   let gtmRequested = false;
+  let cancelLoad: (() => void) | undefined;
+  let delayed = false;
+  const decisions: unknown[][] = [];
   const log = createLog(site, page);
   let shownLang = ''; // of the text the visitor is shown
 
@@ -40,9 +48,17 @@ export function createConsent(site: ResolvedSite, page: Page) {
       log.send();
     }
     if (umami) {
+      page.visitorPrefsAddress = (_type, payload) => {
+        for (const key of ['url', 'referrer']) {
+          const address = payload?.[key];
+          if (typeof address === 'string') payload![key] = withoutSignIn(address);
+        }
+        return payload;
+      };
       const script = Object.assign(document.createElement('script'), { defer: true, src: umami.src });
       script.dataset.websiteId = umami.websiteId;
       script.dataset.domains = umami.domains ?? hostname;
+      script.dataset.beforeSend = 'visitorPrefsAddress';
       document.head.appendChild(script);
     }
     if (!site.tools.length) return;
@@ -59,33 +75,68 @@ export function createConsent(site: ResolvedSite, page: Page) {
    * The page's own path first, `fallBack` when it fails. A script that was added runs whenever it arrives, so the path is fetched as
    * a preload, which runs nothing: only an answer in time becomes a script, and a late one cannot start a second container.
    */
-  const loadFromPath = (src: string, fallBack: () => void) => {
+  const loadFromPath = (src: string, ready: () => void, fallBack: () => void) => {
     const preload = Object.assign(document.createElement('link'), { rel: 'preload', as: 'script', href: src });
-    const timer = page.setTimeout(() => {
+    const drop = () => {
+      page.clearTimeout(timer);
       preload.onload = preload.onerror = null;
       preload.remove();
-      fallBack();
-    }, GTM_PATH_TIMEOUT_MS);
-    preload.onerror = () => { page.clearTimeout(timer); fallBack(); };
-    preload.onload = () => {
-      page.clearTimeout(timer);
-      const script = addScript(src);
-      script.onerror = fallBack;
-      // An answer with status 200 need not be the container (a site's own page): the container names itself when it runs.
-      script.onload = () => { if (!page.google_tag_manager?.[gtmId!]) fallBack(); };
     };
+    const timer = page.setTimeout(() => { drop(); fallBack(); }, GTM_PATH_TIMEOUT_MS);
+    preload.onerror = () => { page.clearTimeout(timer); fallBack(); };
+    preload.onload = () => { page.clearTimeout(timer); ready(); };
     document.head.appendChild(preload);
+    return drop;
   };
+
   const loadGtm = () => {
-    if (!gtmId || gtmRequested) return;
-    gtmRequested = true;
-    page.dataLayer?.push({ 'gtm.start': Date.now(), event: 'gtm.js' });
-    // The signal for a page that holds its own events until GTM runs (see README): the flag first, for scripts that start later.
-    page.visitorPrefsGtm = true;
-    page.dispatchEvent(new Event('visitor-prefs:gtm'));
-    const fromGoogle = () => { addScript(`https://www.googletagmanager.com/gtm.js?id=${gtmId}`); };
-    if (gtmPath) loadFromPath(`${gtmPath}?id=${gtmId}`, fromGoogle);
-    else fromGoogle();
+    if (!gtmId || gtmRequested || cancelLoad) return;
+    let timer: number | undefined;
+    let dropPreload: (() => void) | undefined;
+    const cancel = () => {
+      page.clearTimeout(timer);
+      dropPreload?.();
+      cancelLoad = undefined;
+    };
+    cancelLoad = cancel;
+    const whenClean = (run: () => void) => {
+      if (cancelLoad !== cancel) return; // a late preload after withdrawal
+      if (withoutSignIn(page.location.href) === page.location.href) return run();
+      delayed = true;
+      timer = page.setTimeout(() => whenClean(run), ADDRESS_CHECK_MS);
+    };
+    const google = `https://www.googletagmanager.com/gtm.js?id=${gtmId}`;
+    const fromGoogle = () => insert(google);
+    const insert = (src: string) => whenClean(() => {
+      if (!gtmRequested) {
+        // Tags also send the previous address. Only this page view gets a copy without the parameters.
+        const previous = withoutSignIn(document.referrer);
+        if (previous !== document.referrer) try {
+          Object.defineProperty(document, 'referrer', { value: previous, configurable: true });
+        } catch { return cancel(); }
+        // GTM replays the queue in order. Discard only our superseded decisions, never the page's events.
+        const layer = page.dataLayer!;
+        if (delayed) for (const entry of decisions.slice(0, -1).flat()) {
+          const index = layer.indexOf(entry);
+          if (index >= 0) layer.splice(index, 1);
+        }
+        decisions.length = 0;
+        layer.push({ 'gtm.start': Date.now(), event: 'gtm.js' });
+      }
+      const script = addScript(src);
+      if (src !== google) {
+        script.onerror = fromGoogle;
+        // A 200 response may be the site's own page. The container names itself when it runs.
+        script.onload = () => { if (!page.google_tag_manager?.[gtmId]) fromGoogle(); };
+      }
+      if (gtmRequested) return;
+      gtmRequested = true;
+      page.visitorPrefsGtm = true;
+      page.dispatchEvent(new Event('visitor-prefs:gtm'));
+    });
+    if (!gtmPath) return fromGoogle();
+    const src = `${gtmPath}?id=${gtmId}`;
+    whenClean(() => { dropPreload = loadFromPath(src, () => insert(src), fromGoogle); });
   };
 
   const save = (value: CookieValue) => {
@@ -118,10 +169,17 @@ export function createConsent(site: ResolvedSite, page: Page) {
     const categories = value.categories ?? [];
     save(value);
     pixel(categories.includes('marketing'));
+    const layer = (page.dataLayer ??= []);
+    const start = layer.length;
     page.gtag?.('consent', 'update', consentModeUpdate(categories));
-    (page.dataLayer ??= []).push({ event: 'cookieconsent_change', cookie_categories: categories, ...(sourceBrand && { source_brand: sourceBrand }) });
+    layer.push({ event: 'cookieconsent_change', cookie_categories: categories, ...(sourceBrand && { source_brand: sourceBrand }) });
+    if (gtmId && !gtmRequested) {
+      delayed ||= !!cancelLoad;
+      decisions.push(layer.slice(start));
+    }
     forget(categories);
     if (categories.some((category) => category !== 'necessary')) loadGtm();
+    else cancelLoad?.();
   };
 
   /**
@@ -146,6 +204,7 @@ export function createConsent(site: ResolvedSite, page: Page) {
       apply(event);
       return void log.send();
     }
+    cancelLoad?.(); // no pending fallback on a page about to reload
     // Before the tags hear of a withdrawal: they would answer it with a Consent Mode ping, and send more as the page is left.
     if (withdrawn) {
       silencePage();
