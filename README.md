@@ -70,6 +70,8 @@ Both examples fit the free version: one consent group and one domain.
 
 [skills/trackstack/SKILL.md](skills/trackstack/SKILL.md) tells an agent (Claude Code, Codex, Cursor) how to change an instance, check it and show you the differences before anything is published; [schema/instance.schema.json](schema/instance.schema.json) and [schema/brand.schema.json](schema/brand.schema.json) describe every field of the two files. To connect it, copy or symlink the `skills/trackstack` directory into the skills folder of your tool (e.g. `~/.claude/skills/`).
 
+In a timed trial of version 1.1.1 (December 2026), an agent that had not seen the project before set up one site on its own server from these instructions in about 10 minutes: banner, Tag Manager containers, GA4 property, measurement server and consent log. The accounts, keys and DNS records were ready beforehand. An earlier run took 21 minutes, about 10 of them spent on the HTTPS certificate of the measurement server.
+
 ## What is in the box
 
 | Part | Folder | What it does |
