@@ -5,6 +5,7 @@ Changes of the consent module are listed in [packages/site-consent/README.md](pa
 ## Unreleased
 
 - **An example for your own server:** `examples/server` is a complete instance for `"hosting": { "type": "server" }` with a consent log, a measurement server and containers made by `publish`.
+- **Consent log by hand:** the instructions create the D1 database in the EU jurisdiction, as `publish` does.
 
 ## 1.1.1
 
