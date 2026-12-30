@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
-import { build, loadInstance, moduleFile } from '../cookiestack-edge/scripts/instance.ts';
+import { brandFile, instanceFile, build, loadInstance, moduleFile } from '../cookiestack-edge/scripts/instance.ts';
 import { decisionsOf, eraseDecisions, liveFile, liveTargets, type Targets } from '../operations.js';
 
 const KEY = 'cf-secret-key-0123456789';
@@ -104,6 +104,38 @@ after(() => miniflare?.dispose());
 
 const operator = (run: Targets['log'] = async (sql, params) => (await db.prepare(sql).bind(...params).all()).results) => ({ log: run }) as Targets;
 const ids = async (consentId = ME) => (await decisionsOf(instance(), operator(), consentId)).map((row) => row.event_id);
+
+test('the owner guide uses the settings and operations exercised here', () => {
+  const guide = readFileSync('docs/consent-log-policy.md', 'utf8');
+  const cookie = brandFile.shape.groups.element.shape.consent.shape.cookie.unwrap().shape;
+  const consentLog = instanceFile.shape.consentLog.unwrap().shape;
+  const fields = [...guide.matchAll(/`((?:cookie|consentLog)\.\w+)`/g)].map(match => match[1]!);
+  assert.deepEqual([...new Set(fields)].sort(), ['consentLog.days', 'cookie.days', 'cookie.name', 'cookie.storageKey']);
+  for (const field of fields) {
+    const [section, key] = field.split('.');
+    assert.ok(Object.hasOwn(section === 'cookie' ? cookie : consentLog, key!), field);
+  }
+  assert.ok(instanceFile.shape.hosting && guide.includes('`hosting`'));
+  for (const operation of [decisionsOf, eraseDecisions]) {
+    assert.ok(guide.includes(`${operation.name}(dir, targets, consentId)`), operation.name);
+  }
+});
+
+test('the D1 commands in the owner guide read and delete one person', async () => {
+  const PERSON = '00000000-0000-4000-8000-00000000000a';
+  const add = (id: string, consent: string, action: string, received: number) =>
+    db.prepare('INSERT INTO decisions VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(id, consent, 'shop.example.org', SHOP, 'hash', '', action, received).run();
+  await add('guide-withdraw', PERSON, 'withdraw', 1000);
+  await add('guide-first', PERSON, 'first', 2000);
+  const guide = readFileSync('docs/consent-log-policy.md', 'utf8');
+  const commands = [...guide.matchAll(/^npx wrangler d1 execute <database> --remote --command "([^"]+)"$/gm)].map(match => match[1]!.replace('<consentId>', PERSON));
+  assert.equal(commands.length, 2);
+  const [read, remove] = commands.map(sql => async () => (await db.prepare(sql).all()).results);
+  assert.deepEqual((await read!()).map((row: any) => [row.event_id, row.received_utc]), [['guide-first', '1970-01-01 00:00:02'], ['guide-withdraw', '1970-01-01 00:00:01']]);
+  await remove!();
+  assert.deepEqual(await read!(), []);
+  assert.deepEqual(await ids(SOMEONE), ['other-person']);
+});
 
 test('finds the database in `hosting` too, and there is none for files', async () => {
   const written = (hosting: object) => {
