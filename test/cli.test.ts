@@ -520,6 +520,15 @@ test('publish exits with 3 when only the measurement server is silent', () => {
   succeeds(c.run(['publish']));
 });
 
+test('a host that has handed out the new file is not reported by a slower place of the network', () => {
+  const c = client({ state: { turnsOlder: 'example.org' } });
+  const published = c.run(['publish']);
+  assert.deepEqual(c.state().olderAfterNew, ['example.org']);
+  succeeds(published);
+  assert.doesNotMatch(published.out, /DIFFERENT/);
+  assert.match(c.run(['status']).out, /^example\.org: DIFFERENT/m);
+});
+
 test('publish exits with 1 when a host differs, whatever the measurement server does', () => {
   // Plain files: nobody has uploaded them yet, so every host differs.
   const c = client({ instance: JSON.stringify({ ...JSON.parse(INSTANCE), hosting: { type: 'files' }, consentLog: undefined }), state: SILENT,
