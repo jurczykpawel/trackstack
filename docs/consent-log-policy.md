@@ -4,7 +4,7 @@ With CookieStack 0.6.0, the log belongs to you in your Cloudflare account or on 
 
 ## Adapt your privacy policy
 
-Check the wording against your site before publishing. Replace the brackets with your contact email and the following details.
+This text covers only the consent log. Your policy must also name the controller, visitors' rights (including the right to object) and the right to complain to the supervisory authority. If your provider processes data outside the European Economic Area, add the safeguard it uses. Check the wording against your site before publishing. Replace the brackets with your contact email and the following details.
 
 - In your brand file, use the group's `cookie.name` and your chosen `cookie.days` (defaults are `cc_cookie` and 182 days). Keep the sentence about a local copy only if you set `cookie.storageKey`.
 - In `instance.json`, choose `consentLog.days`. The default and minimum are the longest cookie period across all groups.
@@ -12,23 +12,23 @@ Check the wording against your site before publishing. Replace the brackets with
 
 ### English
 
-> The [cookie name] cookie remembers your choice for [cookie days] days. A local copy can restore it during that time. If you decline from the start, your choice stays in your browser.
+> The [cookie name] cookie remembers your choice for [cookie days] days. A copy in your browser's storage can restore it during that time. If you decline from the start, your choice stays in your browser.
 >
-> We record consent, changes and withdrawals to show what you agreed to. Each entry contains random numbers for the choice and entry, the domain, settings group, notice version, accepted purposes, decision type and time of receipt. It contains no IP address, full page URL or device details.
+> We record consent, changes and withdrawals to show what you agreed to (Art. 6(1)(c) in connection with Art. 7(1) GDPR). Each entry contains random numbers for the choice and entry, the domain, settings group, notice version, accepted purposes, decision type and time of receipt. It contains no IP address, full page URL or device details. We use the IP address only briefly to limit the number of requests and protect the database, which is our legitimate interest (Art. 6(1)(f) GDPR).
 >
 > [Provider] hosts our database. Entries are due for deletion [log days] days after receipt. Low traffic or failures can delay deletion. Backups may retain entries for up to [backup days] more days.
 >
-> You can withdraw consent in cookie settings at any time. To see, correct or delete your entries, email [email] with the choice number shown there.
+> You can withdraw consent in cookie settings at any time. This does not affect the lawfulness of what happened before. To see, correct or delete your entries, email [email] with the choice number shown there.
 
 ### Polski
 
 > Plik cookie [nazwa] pamięta Twój wybór przez [liczba dni] dni. W tym czasie kopia w pamięci przeglądarki może przywrócić wybór. Jeśli od razu odmówisz, Twój wybór zostaje tylko w przeglądarce.
 >
-> Zapisujemy zgodę, jej zmiany i wycofanie, żeby móc wykazać, czego dotyczyła zgoda. Wpis zawiera losowe numery wyboru i wpisu, domenę, grupę ustawień, wersję komunikatu, zaakceptowane cele, rodzaj decyzji i czas jej otrzymania. Nie zawiera adresu IP, pełnego adresu strony ani danych o urządzeniu.
+> Zapisujemy zgodę, jej zmiany i wycofanie, żeby móc wykazać, czego dotyczyła zgoda (art. 6 ust. 1 lit. c w związku z art. 7 ust. 1 RODO). Wpis zawiera losowe numery wyboru i wpisu, domenę, grupę ustawień, wersję komunikatu, zaakceptowane cele, rodzaj decyzji i czas jej otrzymania. Nie zawiera adresu IP, pełnego adresu strony ani danych o urządzeniu. Adresu IP używamy tylko przez chwilę, żeby ograniczyć liczbę zapytań i chronić bazę. To nasz prawnie uzasadniony interes (art. 6 ust. 1 lit. f RODO).
 >
-> Naszą bazę prowadzi [dostawca]. Wpisy usuwamy po [liczba dni w dzienniku] dniach od otrzymania. Mały ruch lub awaria mogą opóźnić usunięcie. W kopiach zapasowych wpisy mogą pozostać jeszcze przez maksymalnie [liczba dni w kopiach] dni.
+> Naszą bazę prowadzi [dostawca]. Wpisy usuwamy po [liczba dni w dzienniku] dniach od otrzymania. Mały ruch lub awaria mogą opóźnić usunięcie. W kopiach zapasowych wpisy mogą zostać do [liczba dni w kopiach] dni dłużej.
 >
-> Zgodę możesz w każdej chwili wycofać w ustawieniach zgód. Jeśli chcesz zobaczyć, poprawić lub usunąć wpisy, napisz na [adres e-mail] i podaj widoczny tam numer wyboru.
+> Zgodę możesz w każdej chwili wycofać w ustawieniach zgód. Wycofanie nie wpływa na zgodność z prawem tego, co działo się wcześniej. Jeśli chcesz zobaczyć, poprawić lub usunąć wpisy, napisz na [adres e-mail] i podaj widoczny tam numer wyboru.
 
 ## Handle a request
 
@@ -37,7 +37,14 @@ Check the wording against your site before publishing. Replace the brackets with
 3. Read the entries for that number. For deletion, erase them and read again to check that none remain.
 4. Reply promptly and within [one month of the request](https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng#art_12). Give the result and, for deletion, when the last backup containing the entries expires.
 
-**Cloudflare D1.** Have your operator use [operations.ts](../operations.ts) with the instance directory, Cloudflare connection with D1 Edit access and the choice number. Read with `decisionsOf(dir, targets, consentId)` and delete with `eraseDecisions(dir, targets, consentId)`.
+**Cloudflare D1.** Set `CLOUDFLARE_API_TOKEN` (a key with D1 Edit) and `CLOUDFLARE_ACCOUNT_ID`. Replace `<database>` with the name of the database and `<consentId>` with the whole choice number in lowercase. Run the first command to read. Run the second only for deletion, then the first again.
+
+```sh
+npx wrangler d1 execute <database> --remote --command "SELECT *, datetime(received / 1000, 'unixepoch') AS received_utc FROM decisions WHERE consent_id = '<consentId>' ORDER BY action <> 'first', received"
+npx wrangler d1 execute <database> --remote --command "DELETE FROM decisions WHERE consent_id = '<consentId>'"
+```
+
+From code, `decisionsOf(dir, targets, consentId)` and `eraseDecisions(dir, targets, consentId)` in [operations.ts](../operations.ts) do the same.
 
 **Your own server.** In the [Docker Compose directory](client-setup.md#4a-path-c-your-own-server-with-docker), replace `<consentId>` with the whole choice number. Run the first command to read. Run the second only for deletion.
 

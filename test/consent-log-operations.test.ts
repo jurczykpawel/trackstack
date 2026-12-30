@@ -121,6 +121,22 @@ test('the owner guide uses the settings and operations exercised here', () => {
   }
 });
 
+test('the D1 commands in the owner guide read and delete one person', async () => {
+  const PERSON = '00000000-0000-4000-8000-00000000000a';
+  const add = (id: string, consent: string, action: string, received: number) =>
+    db.prepare('INSERT INTO decisions VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(id, consent, 'shop.example.org', SHOP, 'hash', '', action, received).run();
+  await add('guide-withdraw', PERSON, 'withdraw', 1000);
+  await add('guide-first', PERSON, 'first', 2000);
+  const guide = readFileSync('docs/consent-log-policy.md', 'utf8');
+  const commands = [...guide.matchAll(/^npx wrangler d1 execute <database> --remote --command "([^"]+)"$/gm)].map(match => match[1]!.replace('<consentId>', PERSON));
+  assert.equal(commands.length, 2);
+  const [read, remove] = commands.map(sql => async () => (await db.prepare(sql).all()).results);
+  assert.deepEqual((await read!()).map((row: any) => [row.event_id, row.received_utc]), [['guide-first', '1970-01-01 00:00:02'], ['guide-withdraw', '1970-01-01 00:00:01']]);
+  await remove!();
+  assert.deepEqual(await read!(), []);
+  assert.deepEqual(await ids(SOMEONE), ['other-person']);
+});
+
 test('finds the database in `hosting` too, and there is none for files', async () => {
   const written = (hosting: object) => {
     const dir = instance(null), file = join(dir, 'instance.json');
