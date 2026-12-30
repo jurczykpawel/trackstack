@@ -4,10 +4,12 @@ import v0_4_1 from '../versions/0.4.1.txt';
 import v0_4_3 from '../versions/0.4.3.txt';
 import v0_5_0 from '../versions/0.5.0.txt';
 import v0_5_1 from '../versions/0.5.1.txt';
+import v0_6_0 from '../versions/0.6.0.txt';
 export const FILES: Readonly<Record<string, string>> = {
   '0.4.0': v0_4_0,
   '0.4.1': v0_4_1,
   '0.4.3': v0_4_3,
   '0.5.0': v0_5_0,
   '0.5.1': v0_5_1,
+  '0.6.0': v0_6_0,
 };

@@ -107,7 +107,7 @@ describe('against the Worker', () => {
       [204, '/_c/forget?analytics&marketing', { method: 'POST', headers: own }],
       [403, '/_c/forget?analytics', { method: 'POST', headers: { 'sec-fetch-site': 'cross-site' } }],
       post(204, decision()), post(204, decision()),
-      post(409, decision({ purposes: [] })),
+      post(409, decision({ purposes: ['marketing'] })),
       post(400, 'x'),
       post(413, 'x'.repeat(1001)),
       post(413, 'x'.repeat(5000), { chunked: true }),
@@ -198,7 +198,7 @@ it('a decision survives a restart of the server', async () => {
   expect(await first.stop()).toBe(0);
   const again = await start(first.database);
   expect((await log(again.port)).status).toBe(204);
-  expect((await log(again.port, decision({ purposes: [] }))).status).toBe(409);
+  expect((await log(again.port, decision({ purposes: ['marketing'] }))).status).toBe(409);
 });
 
 it('only the address added by the nearest proxy counts for the limit', async () => {

@@ -48,7 +48,7 @@
         "state": "existing",
         "interaction": "regular"
       },
-      "end_state": "Tags wait for consent; after refusal, acceptance and withdrawal the running tags, their cookie and the logged choices agree."
+      "end_state": "Tags wait for consent; after refusal, acceptance and withdrawal the running tags and their cookie agree with the choice, and the log holds the consent and its withdrawal."
     },
     {
       "id": "J03",
@@ -60,7 +60,7 @@
         "state": "unavailable",
         "interaction": "regular"
       },
-      "end_state": "A choice the log could not take stays queued across a reload and is stored once the log answers again."
+      "end_state": "A consent the log could not take waits on the open page and is stored once the log answers again."
     },
     {
       "id": "J04",
@@ -84,7 +84,7 @@
         "state": "fresh",
         "interaction": "concurrent"
       },
-      "end_state": "A second choice made while the first is being delivered is stored too, and the queue ends empty."
+      "end_state": "A second choice made while the first is being delivered is stored too, after the first."
     }
   ],
   "escapes": [

@@ -4,6 +4,7 @@ One consent module for every site: Consent Mode v2 defaults before any tag, cook
 
 ## Changes
 
+- **0.6.0:** the consent log holds consents and their withdrawals: a first or repeated refusal is not sent. Nothing of the log is kept in the browser any more, and unsent entries of older versions are removed without being sent. With the log on, the settings show the visitor's choice number.
 - **0.5.1:** sign-in parameters in the page address (`access_token`, `refresh_token`, `id_token`, `provider_token`, `provider_refresh_token`, `token_hash`, `token`, and `code` next to `state`) are removed from what Umami sends, GTM starts only once the address no longer holds them, and the tags read the previous page's address (`document.referrer`) without them. The Umami part needs Umami 2.18 or newer; an older tracker ignores it and sends the address as it is.
 - **0.5.0:** consent log in the module, off until a server gives `logPath` and `logVariants`. Details: [Consent log](#consent-log).
 - **0.4.3:** a refusal or withdrawal also removes the cookies of the measurement server (`FPID`, `FPLC` with analytics, `_gtmeec` with marketing). They are HttpOnly, so the module posts to `forgetPath`, which only cookiestack-edge sets in the file it serves; without it nothing changes.
@@ -84,11 +85,14 @@ The JSON has the same fields as `SiteConsentConfig` and is validated the same wa
 
 The log is off by default. [cookiestack-edge](../../cookiestack-edge/README.md#consent-log) sets `logPath` and `logVariants` (language to archived text hash) when the instance enables it. The page can choose `lang`. The policy link comes from the instance.
 
-- Each choice creates a JSON entry `{ eventId, consentId, variant, purposes, action }` before any page silencing or reload. The entry contains no page address or device details.
-- The initial action is `first`. It is `again` when the cookie at banner startup has a nonempty string `consentId` and its revision differs from the current revision. This is when Vanilla CookieConsent 3.3.1 substitutes the archived `revisionMessage` for `{{revisionMessage}}` in the description. Otherwise the placeholder becomes empty. Later edits use `withdraw` if the visitor removes any purpose and `change` otherwise.
-- Each entry has its own localStorage key (`visitor-prefs-log:<time>:<eventId>`) on this host, independent of the cookie name. The queue keeps the newest 50 entries. Each send tries them oldest first, once each, including new arrivals.
-- A 204, 400, 409 or 413 removes the entry. A 503 keeps it and lets the next entry through. A 403, 429 or network failure stops the send. Pending entries keep their IDs for the next page view, choice or `online` event.
-- If the browser refuses storage, the module tries once immediately with `keepalive`. A logging failure never interrupts withdrawal.
+- A choice with at least one purpose creates a JSON entry `{ eventId, consentId, variant, purposes, action }`. A choice without any creates one only when the choice saved before had a purpose: a withdrawal in the settings, or a refusal when asked again after a changed revision. A first or repeated refusal sends nothing; the browser still remembers it. The entry contains no page address or device details.
+- The initial action is `first`. It is `again` when the cookie at banner startup has a nonempty string `consentId` and its revision differs from the current revision. This is when Vanilla CookieConsent 3.3.1 substitutes the archived `revisionMessage` for `{{revisionMessage}}` in the description. Otherwise the placeholder becomes empty. A later edit uses `withdraw` if the visitor removes any purpose and `change` otherwise; `withdraw` also marks the refusal below.
+- The module checks the saved choice when the visitor clicks, so a refusal can withdraw consent given in another tab while the banner was open. On a first visit every tab gets its own number: such a refusal is sent as `withdraw` under the number of the consent it takes back, while a narrower consent given in the second tab is a separate entry under its new number.
+- The module sends entries with `keepalive` and keeps nothing in browser storage. After a network failure, a 403, 429 or 503 (or any response other than 204, 400, 409 and 413), the open page retries entries in order with the same `eventId` on `online` or the next choice that keeps the page open.
+- If a choice triggers a reload, the module sends only that latest choice before silencing the page. It drops pending retries, so an earlier unsent consent may have no entry. Requests already in flight continue. The reload never waits for a response.
+- Network delays or retries from another open tab can put entries out of order, and the [log corrects the order only for `first`](../../cookiestack-edge/README.md#one-person).
+- So during an outage a single consent or withdrawal can have no entry, while the choice itself works. A logging failure never interrupts withdrawal.
+- With the log on, the settings show a saved choice's number (`consentId`) as text the visitor can select: “Numer Twojego wyboru” on a Polish page, “Your choice number” on any other. The label is not part of the archived text. After a first visit in several tabs, the number in settings shows only entries from the tab where the visitor last made a choice, so the lookup may return no entries.
 
 ## Browser acceptance
 

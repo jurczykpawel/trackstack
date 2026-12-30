@@ -54,7 +54,7 @@ echo 'trackstack/dist/' >> "$SITE_REPO/.gitignore"
 | `sites[].umami.websiteId` | website id from Umami |
 | `tracking` | only if step 7 manages the containers; otherwise remove |
 
-To keep a record of every choice, see [Consent log](../cookiestack-edge/README.md#consent-log) (optional, off by default).
+To keep a record of consents and their withdrawals, see [Consent log](../cookiestack-edge/README.md#consent-log) (optional, off by default).
 
 **One group or several?** A group is one decision of a visitor. A site and a shop with the same data controller, policy and tools: one group with `cookie.domain`. An application with other terms or tools: its own group with its own cookie name. One group cannot cover two different domains.
 
@@ -262,10 +262,10 @@ Restore only when you mean to replace the current log with the backup. It also b
 )
 ```
 
-**A person asks for their data or its removal.** Replace `<consentId>` with the ID from their consent cookie. Run the requested command on the server in the release directory.
+**A person asks for their data or its removal.** Replace `<consentId>` with their choice number (the ID in their consent cookie). From module 0.6.0, the cookie settings show this number when the log is on, and refusals that took nothing back have no entry. Older modules with logging also record a repeated refusal after a revision change. Run the requested command on the server in the release directory.
 
 ```sh
-docker compose exec consent node server.mjs decisions '<consentId>'   # JSON, oldest first
+docker compose exec consent node server.mjs decisions '<consentId>'   # JSON, first choice first, then by receipt time
 docker compose exec consent node server.mjs erase '<consentId>'       # removes, reads again, says how many
 ```
 
@@ -306,7 +306,7 @@ A normal browser, private window, developer tools → Network, "Preserve log". L
 4. In the same window open the shop: no banner, the container loads once.
 5. Footer link → reject: the page reloads, 0 requests from the list, also on the site after coming from the shop.
 
-6. With `consentLog`: read a choice back. The browser console gives its id when the brand file sets `cookie.name` to `mybrand_consent`: `JSON.parse(decodeURIComponent(document.cookie.match(/mybrand_consent=([^;]+)/)[1])).consentId`. Then on your own server: `docker compose exec consent node server.mjs decisions '<consentId>'` ([path C](#4a-path-c-your-own-server-with-docker)); on Cloudflare: [Consent log](../cookiestack-edge/README.md#consent-log).
+6. With `consentLog`: accept, then read that choice back. The cookie settings show its number. A first refusal has no entry, and an entry can be missing after an outage. Then on your own server: `docker compose exec consent node server.mjs decisions '<consentId>'` ([path C](#4a-path-c-your-own-server-with-docker)); on Cloudflare: [Consent log](../cookiestack-edge/README.md#consent-log).
 
 The console must not show `[visitor-prefs] not started`.
 

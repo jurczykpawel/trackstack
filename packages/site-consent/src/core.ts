@@ -23,6 +23,7 @@ type Decision = { cookie: CookieValue; changedCategories?: string[] };
 const GTM_PATH_TIMEOUT_MS = 3000;
 /** How often GTM looks again while the address still holds a sign-in parameter. */
 const ADDRESS_CHECK_MS = 500;
+const optional = (categories?: string[]) => !!categories?.some((category) => category !== 'necessary');
 
 export function createConsent(site: ResolvedSite, page: Page) {
   const { cookie, forgetPath, gtmId, gtmPath, sourceBrand, umami } = site;
@@ -35,6 +36,7 @@ export function createConsent(site: ResolvedSite, page: Page) {
   const decisions: unknown[][] = [];
   const log = createLog(site, page);
   let shownLang = ''; // of the text the visitor is shown
+  let choice = ''; // consent ID of the decision made
 
   const addScript = (src: string) => {
     const script = Object.assign(document.createElement('script'), { async: true, src });
@@ -43,10 +45,9 @@ export function createConsent(site: ResolvedSite, page: Page) {
 
   /** Umami, and Consent Mode v2 with everything denied until the visitor opts in: both before any tag and without consent. */
   const start = () => {
-    if (site.logPath) {
-      page.addEventListener('online', log.send);
-      log.send();
-    }
+    // Modules before 0.6.0 kept unsent entries of the log here.
+    try { for (const key of Object.keys(page.localStorage)) if (key.startsWith('visitor-prefs-log:')) page.localStorage.removeItem(key); } catch { /* storage disabled */ }
+    if (site.logPath) page.addEventListener('online', log.send);
     if (umami) {
       page.visitorPrefsAddress = (_type, payload) => {
         for (const key of ['url', 'referrer']) {
@@ -167,6 +168,7 @@ export function createConsent(site: ResolvedSite, page: Page) {
   /** `cookieconsent_change` is the trigger of the Pixel tag in the containers: it follows the Consent Mode update, before gtm.js. */
   const apply = ({ cookie: value }: Decision) => {
     const categories = value.categories ?? [];
+    choice = value.consentId;
     save(value);
     pixel(categories.includes('marketing'));
     const layer = (page.dataLayer ??= []);
@@ -178,7 +180,7 @@ export function createConsent(site: ResolvedSite, page: Page) {
       decisions.push(layer.slice(start));
     }
     forget(categories);
-    if (categories.some((category) => category !== 'necessary')) loadGtm();
+    if (optional(categories)) loadGtm();
     else cancelLoad?.();
   };
 
@@ -198,12 +200,9 @@ export function createConsent(site: ResolvedSite, page: Page) {
     const { categories } = event.cookie;
     const withdrawn = event.changedCategories?.some((category) => !categories.includes(category));
     if (withdrawn) owe();
-    // Kept before anything silences or reloads the page.
-    log.record(event.cookie, withdrawn ? 'withdraw' : 'change', shownLang);
-    if (!gtmRequested) {
-      apply(event);
-      return void log.send();
-    }
+    // Sent before anything silences or reloads the page.
+    log.record(event.cookie, withdrawn ? 'withdraw' : 'change', shownLang, gtmRequested);
+    if (!gtmRequested) return apply(event);
     cancelLoad?.(); // no pending fallback on a page about to reload
     // Before the tags hear of a withdrawal: they would answer it with a Consent Mode ping, and send more as the page is left.
     if (withdrawn) {
@@ -246,30 +245,51 @@ export function createConsent(site: ResolvedSite, page: Page) {
       + (hostname.includes('.') ? `; Domain=${domain}` : '') + (protocol === 'https:' ? '; Secure' : '');
   };
 
+  /** With a log the settings name the visitor's choice, to quote to the site's owner. Not a part of the archived text. */
+  const showNumber = ({ modalName }: { modalName: string }) => {
+    const body = modalName === 'preferencesModal' && choice && document.querySelector('#cc-main .pm__body');
+    if (!body) return;
+    const line = body.querySelector<HTMLElement>('[data-tsa-choice]') ?? body.appendChild(document.createElement('p'));
+    line.dataset.tsaChoice = '';
+    line.style.cssText = 'padding:1em 1.3em;overflow-wrap:anywhere';
+    const lang = site.lang || document.documentElement.lang || shownLang;
+    line.textContent = `${lang.toLowerCase().split('-')[0] === 'pl' ? 'Numer Twojego wyboru' : 'Your choice number'}: ${choice}`;
+  };
+
   // onConsent also fires with the first decision (together with onFirstConsent), so it and onChange cover every decision once.
   const options = (): CookieConsentConfig => {
     const config = cookieConsentOptions(site, hostname, document.documentElement.lang);
     // The module's own text has two languages; any other one reads as langKey says.
     shownLang = site.translations ? config.language.default : langKey(config.language.default);
-    // Match CookieConsent's revisionMessage check at startup, before a choice replaces the cookie.
-    let again = false;
-    if (site.logPath) try {
-      const raw = document.cookie.match(new RegExp(`(?:^|;)\\s*${cookie.name}\\s*=\\s*([^;]+)`))?.[1];
-      if (raw) {
-        const { consentId, revision } = JSON.parse(decodeURIComponent(raw));
-        again = typeof consentId === 'string' && !!consentId && revision !== config.revision;
-      }
-    } catch { /* unreadable cookie */ }
+    const previous = () => {
+      try {
+        const raw = document.cookie.match(new RegExp(`(?:^|;)\\s*${cookie.name}\\s*=\\s*([^;]+)`))?.[1];
+        if (!raw) return;
+        const { consentId, revision, categories } = JSON.parse(decodeURIComponent(raw));
+        if (typeof consentId === 'string' && consentId) return { consentId, revision, accepted: Array.isArray(categories) && optional(categories) };
+      } catch { /* unreadable cookie */ }
+    };
+    // The revision message is fixed at startup, but another tab can change the choice before this click.
+    const initial = site.logPath ? previous() : undefined;
+    const again = initial && initial.revision !== config.revision;
+    let before = initial;
+    if (site.logPath) page.addEventListener('click', (event) => {
+      if (!choice && (event.target as Element | null)?.closest?.('#cc-main button')) before = previous();
+    }, { capture: true }); // onFirstConsent runs after CookieConsent replaces the cookie
     const first = ({ cookie: value }: Decision) => {
       owe();
-      log.record(value, again ? 'again' : 'first', shownLang);
-      log.send();
+      // A refusal is logged only when it takes back an acceptance: on a first visit one made in another tab, under that tab's number.
+      const refused = !optional(value.categories);
+      if (refused && !before?.accepted) return;
+      if (refused && !again) log.record({ ...value, consentId: before!.consentId }, 'withdraw', shownLang);
+      else log.record(value, again ? 'again' : 'first', shownLang);
     };
     return {
       ...config,
       ...((forgetPath || site.logPath) && { onFirstConsent: first }), // before onConsent; with everything accepted apply() clears the debt
       onConsent: apply,
       onChange: change,
+      ...(site.logPath && { onModalShow: showNumber }),
     };
   };
 
