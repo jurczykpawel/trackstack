@@ -251,6 +251,24 @@ test('after a new revision a refusal counts what another tab accepted meanwhile'
   });
 });
 
+test('on a first visit a refusal takes back what another tab accepted', async () => {
+  const { context, page, consent, errors } = await visitor();
+  const other = await context.newPage();
+  await Promise.all([page, other].map(async (tab) => {
+    await tab.goto(SITE);
+    await expect(button(tab, 'Reject all')).toBeVisible();
+  }));
+  await button(page, 'Accept all').click();
+  await expect.poll(actions).toEqual(['first']);
+  await button(other, 'Reject all').press('Enter');
+  await waitForDecision(other);
+  await expect.poll(actions).toEqual(['first', 'withdraw']);
+  expect(delivered.map(({ purposes }) => purposes)).toEqual([['analytics', 'marketing'], []]);
+  expect(delivered[1]!.consentId).toBe(delivered[0]!.consentId);
+  expect([await consent(), errors]).toEqual([['necessary'], []]);
+  await context.close();
+});
+
 test('a withdrawal leaves before the page is silenced and reloaded', async () => {
   const { context, page, consent, errors } = await visitor();
   route = 'hold';

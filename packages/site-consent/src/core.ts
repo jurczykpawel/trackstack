@@ -266,20 +266,23 @@ export function createConsent(site: ResolvedSite, page: Page) {
         const raw = document.cookie.match(new RegExp(`(?:^|;)\\s*${cookie.name}\\s*=\\s*([^;]+)`))?.[1];
         if (!raw) return;
         const { consentId, revision, categories } = JSON.parse(decodeURIComponent(raw));
-        if (typeof consentId === 'string' && consentId) return { revision, accepted: Array.isArray(categories) && optional(categories) };
+        if (typeof consentId === 'string' && consentId) return { consentId, revision, accepted: Array.isArray(categories) && optional(categories) };
       } catch { /* unreadable cookie */ }
     };
     // The revision message is fixed at startup, but another tab can change the choice before this click.
     const initial = site.logPath ? previous() : undefined;
     const again = initial && initial.revision !== config.revision;
-    let accepted = initial?.accepted;
+    let before = initial;
     if (site.logPath) page.addEventListener('click', (event) => {
-      if (!choice && (event.target as Element | null)?.closest?.('#cc-main button')) accepted = previous()?.accepted;
+      if (!choice && (event.target as Element | null)?.closest?.('#cc-main button')) before = previous();
     }, { capture: true }); // onFirstConsent runs after CookieConsent replaces the cookie
     const first = ({ cookie: value }: Decision) => {
       owe();
-      // A refusal is logged only when it takes back an acceptance.
-      if (accepted || optional(value.categories)) log.record(value, again ? 'again' : 'first', shownLang);
+      // A refusal is logged only when it takes back an acceptance: on a first visit one made in another tab, under that tab's number.
+      const refused = !optional(value.categories);
+      if (refused && !before?.accepted) return;
+      if (refused && !again) log.record({ ...value, consentId: before!.consentId }, 'withdraw', shownLang);
+      else log.record(value, again ? 'again' : 'first', shownLang);
     };
     return {
       ...config,
