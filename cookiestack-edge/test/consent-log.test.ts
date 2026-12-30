@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { build, deploy, loadInstance, moduleFile, servedFiles, textHashes } from '../scripts/instance';
 import { workerFile, type Entry } from '../src/compose';
+import { select } from '../src/person';
 import { createHandler } from '../src/handler';
 
 const example = new URL('../../test/fixtures/client/', import.meta.url).pathname;
@@ -63,9 +64,16 @@ describe('consent log route', () => {
     expect(Math.abs((row!.received as number) - Date.now())).toBeLessThan(30_000);
   });
 
+  it('a first consent received after its withdrawal is still read first', async () => {
+    expect(await status({ ...entry, action: 'withdraw', purposes: [] })).toBe(204);
+    expect(await status({ ...entry, eventId: OTHER })).toBe(204);
+    const decisions = await select(async sql => (await db.prepare(sql).bind(ID).all()).results);
+    expect(decisions.map(row => row.action)).toEqual(['first', 'withdraw']);
+  });
+
   it('uses the person index across groups', async () => {
     expect(await status(entry)).toBe(204);
-    for (const sql of ['SELECT * FROM decisions WHERE consent_id = ? ORDER BY received, event_id', 'DELETE FROM decisions WHERE consent_id = ? RETURNING event_id']) {
+    for (const sql of ["SELECT * FROM decisions WHERE consent_id = ? ORDER BY action <> 'first', received, event_id", 'DELETE FROM decisions WHERE consent_id = ? RETURNING event_id']) {
       const plan = await db.prepare(`EXPLAIN QUERY PLAN ${sql}`).bind(ID).all();
       expect(plan.results.map(row => row.detail).join(' ')).toMatch(/SEARCH decisions USING (?:COVERING )?INDEX decisions_person/);
     }

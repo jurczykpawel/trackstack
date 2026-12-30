@@ -5,9 +5,9 @@ export type Decision = { event_id: string; consent_id: string; host: string; grp
 
 const PERSON = 'FROM decisions WHERE consent_id = ?';
 
-/** What the log holds about one person across all groups, oldest first. */
+/** The first choice precedes its withdrawal even if a network delay reverses their arrival order. */
 export const select = async (query: Query) =>
-  (await query(`SELECT event_id, consent_id, host, grp, variant, purposes, action, received ${PERSON} ORDER BY received, event_id`))
+  (await query(`SELECT event_id, consent_id, host, grp, variant, purposes, action, received ${PERSON} ORDER BY action <> 'first', received, event_id`))
     .map((row) => ({ ...row, purposes: String(row.purposes).split(',').filter(Boolean), received: new Date(Number(row.received)).toISOString() }) as Decision);
 
 /** Removes those decisions, reads again to be sure and returns how many went. */

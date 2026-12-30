@@ -147,7 +147,11 @@ After 403, 429 or 503 the open page retries pending entries in order on the `onl
 
 **Cloudflare plan.** A logged choice is 3 rows written in D1 (the table and two indexes), its removal by date 1. The Free plan allows 100,000 rows written a day for the whole account; once they are used up, D1 refuses queries until midnight UTC. Consent keeps working then, choices made in that time are logged only if their page is still open when the database answers again, and the removal of a person's data has to be repeated after midnight. Free is enough for about 25,000 logged choices a day; an account with more traffic, or one under attack, needs Workers Paid (from USD 5 a month).
 
-**One person.** `decisionsOf(dir, targets, consentId)` and `eraseDecisions(dir, targets, consentId)` in `../operations.ts` read and remove one person's entries across all groups in the client's database, including former groups. Removal checks the whole database for that ID again. Both operations use the Cloudflare API with a key that has D1 Edit. There is no public route for them. Verify who is asking first. An entry still waiting in a page that person has open can arrive after the removal: ask them to close it, or repeat the removal later.
+<a name="one-person"></a>
+
+**One person.** The log lists `first` before all other entries, then sorts the rest by receipt time (`received`). A network delay or a retry from another open tab can give an earlier choice a later `received` timestamp. The log does not correct this for `again` or `change`.
+
+`decisionsOf(dir, targets, consentId)` and `eraseDecisions(dir, targets, consentId)` in `../operations.ts` read and remove one person's entries across all groups in the client's database, including former groups. Removal checks the whole database for that ID again. Both operations use the Cloudflare API with a key that has D1 Edit. There is no public route for them. Verify who is asking first. An entry still waiting in a page that person has open can arrive after the removal: ask them to close it, or repeat the removal later.
 
 **Time Travel:** D1 can restore the database to any minute of the last 7 days (Workers Free) or 30 days (Paid), removed rows included. After a restore, repeat the removals before using the data.
 

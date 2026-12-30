@@ -90,8 +90,9 @@ The log is off by default. [cookiestack-edge](../../cookiestack-edge/README.md#c
 - The module checks the saved choice when the visitor clicks, so a refusal can withdraw consent given in another tab while the banner was open. On a first visit every tab gets its own number: such a refusal is sent as `withdraw` under the number of the consent it takes back, while a narrower consent given in the second tab is a separate entry under its new number.
 - The module sends entries with `keepalive` and keeps nothing in browser storage. After a network failure, a 403, 429 or 503 (or any response other than 204, 400, 409 and 413), the open page retries entries in order with the same `eventId` on `online` or the next choice that keeps the page open.
 - If a choice triggers a reload, the module sends only that latest choice before silencing the page. It drops pending retries, so an earlier unsent consent may have no entry. Requests already in flight continue. The reload never waits for a response.
+- Network delays or retries from another open tab can put entries out of order, and the [log corrects the order only for `first`](../../cookiestack-edge/README.md#one-person).
 - So during an outage a single consent or withdrawal can have no entry, while the choice itself works. A logging failure never interrupts withdrawal.
-- With the log on, the settings show a saved choice's number (`consentId`) as text the visitor can select: “Numer Twojego wyboru” on a Polish page, “Your choice number” on any other. The label is not part of the archived text.
+- With the log on, the settings show a saved choice's number (`consentId`) as text the visitor can select: “Numer Twojego wyboru” on a Polish page, “Your choice number” on any other. The label is not part of the archived text. After a first visit in several tabs, the number in settings shows only entries from the tab where the visitor last made a choice, so the lookup may return no entries.
 
 ## Browser acceptance
 
