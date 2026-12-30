@@ -125,7 +125,7 @@ Off by default. With it, every choice of a visitor becomes one row in a database
 
 `npm run trackstack -- publish` in the repository root does steps 1 and 2 itself when `consentLog` is set and `hosting.databaseId` is missing. By hand:
 
-1. Create the database: `npx wrangler d1 create mybrand-consent-log` (a key with D1 Edit).
+1. Create the database: `npx wrangler d1 create mybrand-consent-log --jurisdiction=eu` (a key with D1 Edit). `publish` makes it the same way: the database runs and keeps its data in the European Union. The jurisdiction is chosen when the database is created and cannot be added later.
 2. In `instance.json` add `"databaseId": "<database_id from step 1>"` to `hosting`, and `"consentLog": {}` next to it.
 3. `npm run check`, then publish as usual (`deploy`, `deploy -- --content-only` or the panel). The Worker makes its table itself; publication needs the same key permissions as without the log.
 
