@@ -261,17 +261,21 @@ export function createConsent(site: ResolvedSite, page: Page) {
     const config = cookieConsentOptions(site, hostname, document.documentElement.lang);
     // The module's own text has two languages; any other one reads as langKey says.
     shownLang = site.translations ? config.language.default : langKey(config.language.default);
-    // Match CookieConsent's revisionMessage check at startup, before a choice replaces the cookie.
-    let again = false;
-    let accepted = false; // something, before the revision changed
-    if (site.logPath) try {
-      const raw = document.cookie.match(new RegExp(`(?:^|;)\\s*${cookie.name}\\s*=\\s*([^;]+)`))?.[1];
-      if (raw) {
+    const previous = () => {
+      try {
+        const raw = document.cookie.match(new RegExp(`(?:^|;)\\s*${cookie.name}\\s*=\\s*([^;]+)`))?.[1];
+        if (!raw) return;
         const { consentId, revision, categories } = JSON.parse(decodeURIComponent(raw));
-        again = typeof consentId === 'string' && !!consentId && revision !== config.revision;
-        accepted = again && optional(categories);
-      }
-    } catch { /* unreadable cookie */ }
+        if (typeof consentId === 'string' && consentId) return { revision, accepted: Array.isArray(categories) && optional(categories) };
+      } catch { /* unreadable cookie */ }
+    };
+    // The revision message is fixed at startup, but another tab can change the choice before this click.
+    const initial = site.logPath ? previous() : undefined;
+    const again = initial && initial.revision !== config.revision;
+    let accepted = initial?.accepted;
+    if (site.logPath) page.addEventListener('click', (event) => {
+      if (!choice && (event.target as Element | null)?.closest?.('#cc-main button')) accepted = previous()?.accepted;
+    }, { capture: true }); // onFirstConsent runs after CookieConsent replaces the cookie
     const first = ({ cookie: value }: Decision) => {
       owe();
       // A refusal is logged only when it takes back an acceptance.

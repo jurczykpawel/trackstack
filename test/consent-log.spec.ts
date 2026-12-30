@@ -128,11 +128,14 @@ async function visitor(init?: () => void) {
   };
   return { context, page, errors, consent };
 }
+async function waitForDecision(page: Page) {
+  await page.waitForFunction(() => (window as { dataLayer?: { event?: string }[] }).dataLayer?.some((entry) => entry.event === 'cookieconsent_change'));
+  await page.waitForLoadState('networkidle');
+}
 /** Opens the page as a visitor who has decided: waits until the stored decision is applied. */
 async function revisit(page: Page) {
   await page.goto(`${SITE}/b`);
-  await page.waitForFunction(() => (window as { dataLayer?: { event?: string }[] }).dataLayer?.some((entry) => entry.event === 'cookieconsent_change'));
-  await page.waitForLoadState('networkidle');
+  await waitForDecision(page);
 }
 async function acceptAll(page: Page) {
   await page.goto(`${SITE}/a`);
@@ -218,6 +221,36 @@ test('a refusal after a new revision is logged only when something was accepted 
   await Promise.all([refused.context.close(), accepted.context.close()]);
 });
 
+test('after a new revision a refusal counts what another tab accepted meanwhile', async () => {
+  const refused = await visitor();
+  const accepted = await visitor();
+  await refused.page.goto(SITE);
+  await button(refused.page, 'Reject all').click();
+  await acceptAll(accepted.page);
+  await publish({ revision: 2, translations: own(NEW) });
+  const decide = async ({ context, page, consent }: typeof refused, firstChoice: string) => {
+    const other = await context.newPage();
+    await Promise.all([page, other].map(async (tab) => {
+      await tab.goto(SITE);
+      await expect(button(tab, 'Reject all')).toBeVisible();
+    }));
+    const before = delivered.length;
+    await button(page, firstChoice).click();
+    await expect.poll(() => delivered.length).toBe(before + 1);
+    await button(other, 'Reject all').press('Enter');
+    await waitForDecision(other);
+    expect(await consent()).toEqual(['necessary']);
+    await context.close();
+    return delivered.slice(before).map(({ action, purposes }) => [action, purposes]);
+  };
+  const withdrawal = await decide(refused, 'Accept all');
+  const repeated = await decide(accepted, 'Reject all');
+  expect({ withdrawal, repeated }).toEqual({
+    withdrawal: [['again', ['analytics', 'marketing']], ['again', []]],
+    repeated: [['again', []]],
+  });
+});
+
 test('a withdrawal leaves before the page is silenced and reloaded', async () => {
   const { context, page, consent, errors } = await visitor();
   route = 'hold';
@@ -230,6 +263,23 @@ test('a withdrawal leaves before the page is silenced and reloaded', async () =>
   await expect.poll(actions).toEqual(['first', 'withdraw']);
   expect([await consent(), hits, errors]).toEqual([['necessary'], 1, []]);
   held.splice(0).forEach((answer) => answer(204));
+  await context.close();
+});
+
+test('a withdrawal after an unanswered consent is the only entry sent before the reload', async () => {
+  const { context, page, consent } = await visitor();
+  route = 503;
+  await page.goto(SITE);
+  await Promise.all([
+    page.waitForResponse((response) => response.url() === `${SITE}/_c/log` && response.status() === 503),
+    button(page, 'Accept all').click(),
+  ]);
+  await expect.poll(() => hits).toBe(1);
+  route = 204;
+  await Promise.all([page.waitForEvent('load'), withdraw(page)]);
+  await expect.poll(actions).toContain('withdraw');
+  expect(actions()).toEqual(['first', 'withdraw']);
+  expect(await consent()).toEqual(['necessary']);
   await context.close();
 });
 

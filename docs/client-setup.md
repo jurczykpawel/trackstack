@@ -262,7 +262,7 @@ Restore only when you mean to replace the current log with the backup. It also b
 )
 ```
 
-**A person asks for their data or its removal.** Replace `<consentId>` with their choice number, which the cookie settings show while the log is on (it is the ID in their consent cookie). Refusals that took nothing back have no entry. Run the requested command on the server in the release directory.
+**A person asks for their data or its removal.** Replace `<consentId>` with their choice number (the ID in their consent cookie). From module 0.6.0, the cookie settings show this number when the log is on, and refusals that took nothing back have no entry. Older modules with logging also record a repeated refusal after a revision change. Run the requested command on the server in the release directory.
 
 ```sh
 docker compose exec consent node server.mjs decisions '<consentId>'   # JSON, oldest first

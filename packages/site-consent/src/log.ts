@@ -30,9 +30,14 @@ export function createLog({ logPath, logVariants }: ResolvedSite, page: Window) 
       const eventId = page.crypto.randomUUID?.();
       if (!eventId) return;
       const purposes = value.categories.filter((category) => category !== 'necessary');
-      waiting.push(JSON.stringify({ eventId, consentId: value.consentId, variant, purposes, action } satisfies Entry));
-      if (!leaving) return void send();
-      for (const body of waiting.splice(sending ? 1 : 0)) post(body).catch(() => {});
+      const body = JSON.stringify({ eventId, consentId: value.consentId, variant, purposes, action } satisfies Entry);
+      if (leaving) {
+        // Retrying older choices in parallel could put them after this one. Leave any request in flight alone.
+        waiting.splice(sending ? 1 : 0);
+        return void post(body).catch(() => {});
+      }
+      waiting.push(body);
+      void send();
     } catch { /* logging must never interrupt a choice */ }
   };
 
