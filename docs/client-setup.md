@@ -33,7 +33,7 @@ echo 'trackstack/dist/' >> "$SITE_REPO/.gitignore"
 |---|---|
 | `hosting` | path A: `{ "type": "cloudflare", "worker": "mybrand-consent", "account_id": "…" }` (`worker`: lowercase letters, digits, `-`; `account_id`: Account ID from the Cloudflare dashboard). Path B: `{ "type": "files" }`. Path C: `{ "type": "server" }` |
 | `moduleVersion` | the newest version in `cookiestack-edge/versions/` |
-| `sgtmOrigins` | `["https://t.your-domain"]` or `[]` |
+| `sgtmOrigins` | `["https://t.your-domain"]` or `[]`; any name under your domain works, then also write it as `sgtm_url` in `tracking` |
 | `umamiSrc` | address of your Umami `script.js`; without Umami remove this field and every `umami` in the brand file |
 
 `$INST/brands/mybrand.json`:
@@ -286,7 +286,7 @@ On every host, as high in `<head>` as possible (no `defer`, no `async`):
   <script type="application/json" id="visitor-prefs-styles">"#cc-main { --cc-btn-primary-bg: #225848; --cc-btn-primary-border-color: #225848; }"</script>
   ```
 
-- Another language or policy on one page: before the script add `<script type="application/json" id="visitor-prefs-config">{"lang":"en"}</script>` (only `lang` and `policyHref` count).
+- Another language or policy on one page: before the script add `<script type="application/json" id="visitor-prefs-config">{"lang":"en"}</script>` (only `lang` and `policyHref` count). The module follows the page, not the browser. For one page that should speak the visitor's language, write the value before the module loads: `<script type="application/json" id="visitor-prefs-config">{}</script><script>document.getElementById('visitor-prefs-config').textContent = JSON.stringify({ lang: /^pl\b/i.test(navigator.language) ? 'pl' : 'en' })</script>`.
 - The file works only on the hosts of its group. To preview it on localhost add `?consent-preview` to the address, also when you reload. The preview has its own cookie (`<name>_preview`), no copy in `localStorage`, no Umami, and a stand-in container `GTM-PREVIEW` instead of yours: after consent Google answers it with an error, which is expected. Check your own container on the real host (step 6).
 - **CSP** (only if the page has one): `script-src`, `connect-src`, `img-src`: `https://www.googletagmanager.com`; the measurement server in `connect-src`, `img-src`, `frame-src`; GA4 without a server: `https://*.google-analytics.com` (`connect-src`, `img-src`) and `https://*.analytics.google.com` (`connect-src`); Meta: `https://connect.facebook.net` and `https://capi-automation.s3.us-east-2.amazonaws.com` (`script-src`), `https://www.facebook.com` (`connect-src`, `img-src`); Umami: its address (`script-src`, `connect-src`); `gtmPath`: `'self'`; `consentLog`: `'self'` in `connect-src` (the module adds it to its CSP only with `gtmPath`); `style-src` must allow `'unsafe-inline'` (the banner inserts its CSS). Custom HTML tags in GTM also need hashes in `script-src`: [site-consent](../packages/site-consent/README.md).
 
