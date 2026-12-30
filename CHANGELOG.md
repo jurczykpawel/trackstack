@@ -2,7 +2,7 @@
 
 Changes of the consent module are listed in [packages/site-consent/README.md](packages/site-consent/README.md).
 
-## Unreleased
+## 1.1.1
 
 - **Consent module 0.5.1:** sign-in parameters in the page address are kept out of what Umami (2.18 or newer) sends, GTM waits until the application has removed them, and tags read the previous page's address without them.
 
