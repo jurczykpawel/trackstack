@@ -16,7 +16,7 @@ For freelancers, small businesses and agencies that want analytics and ad measur
 ## Why
 
 - **Nothing loads before consent:** GTM, GA4 and Meta start only after the visitor agrees; refusal is one click.
-- **Your domain, your data:** the banner is served from the site's own domain; an optional [consent log](cookiestack-edge/README.md#consent-log) (early) stores choices in your own Cloudflare account or on your own server.
+- **Your domain, your data:** the banner is served from the site's own domain; an optional [consent log](cookiestack-edge/README.md#consent-log) (early) stores consents and their withdrawals in your own Cloudflare account or on your own server.
 - **One change, every site:** brand settings are JSON files; one command (`trackstack publish`) updates the hosts and the Tag Manager containers.
 
 ## How it works
@@ -107,7 +107,7 @@ Umami keeps visit statistics forever. `scripts/umami-retention.sh <months>` (12 
 
 - Vanilla CookieConsent 3.3.1 powers the UI. English and Polish text are included, and you can bring your own. Optional tools are declared by name (`ga4`, `meta-pixel`, `tiktok-pixel`) and run as tags of your GTM container; independent tracker snippets already on a page must be removed or moved there. Automatic discovery and iframe blocking are not implemented.
 - Consent cookies default to host-only. `cookie.domain` shares a choice with every subdomain of that domain; choices are not synchronized across unrelated hosts.
-- The consent log is early and optional; it records a received choice, not an authenticated person's identity: see [Consent log](cookiestack-edge/README.md#consent-log).
+- The consent log is early and optional; it records a received consent or withdrawal, not an authenticated person's identity, and a single one can be missing after an outage: see [Consent log](cookiestack-edge/README.md#consent-log).
 - This is an early version, not a finished production service.
 
 ## Checks

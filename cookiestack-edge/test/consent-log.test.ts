@@ -74,7 +74,15 @@ describe('consent log route', () => {
   it('answers 204 to a repeat and 409 to other content under the same id', async () => {
     expect(await status(entry)).toBe(204);
     expect(await status(entry)).toBe(204);
-    for (const change of [{ purposes: [] }, { consentId: OTHER }, { variant: OLD_TEXT }, { action: 'change' }]) expect(await status({ ...entry, ...change })).toBe(409);
+    for (const change of [{ purposes: ['marketing'] }, { consentId: OTHER }, { variant: OLD_TEXT }, { action: 'change' }]) expect(await status({ ...entry, ...change })).toBe(409);
+    expect(await rows()).toHaveLength(1);
+  });
+
+  it('a first refusal from an older module is answered 204 and not stored', async () => {
+    expect(await status({ ...entry, purposes: [] })).toBe(204);
+    expect(await status({ ...entry, purposes: [], variant: OTHER_GROUP })).toBe(204);
+    expect(await rows()).toEqual([]);
+    expect(await status({ ...entry, purposes: [], action: 'again' })).toBe(204);
     expect(await rows()).toHaveLength(1);
   });
 

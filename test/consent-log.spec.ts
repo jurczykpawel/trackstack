@@ -105,8 +105,15 @@ test.beforeEach(async () => {
 const rows = () => [...stored.values()];
 const text = (entry: Entry) => archive().texts[entry.variant]!.text.consentModal.description;
 const button = (page: Page, name: string) => page.getByRole('button', { name }).first();
-const queue = (page: Page): Promise<Entry[]> => page.evaluate(() =>
-  Object.keys(localStorage).filter((key) => key.startsWith('visitor-prefs-log:')).sort().map((key) => JSON.parse(localStorage.getItem(key)!)));
+const kept = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('visitor-prefs-log:')));
+const actions = () => delivered.map((entry) => entry.action);
+const online = (page: Page) => page.evaluate(() => dispatchEvent(new Event('online')));
+/** Settings, then only the statistics: takes marketing back from someone who accepted everything. */
+async function onlyStatistics(page: Page) {
+  await openSettings(page);
+  await page.locator('#cc-main .pm .section__toggle[value="marketing"]').evaluate((toggle: HTMLInputElement) => toggle.click());
+  await page.locator('#cc-main .pm [data-role="save"]').click();
+}
 
 async function visitor(init?: () => void) {
   const context = await browser.newContext({ ignoreHTTPSErrors: true });
@@ -146,7 +153,7 @@ async function oneWithdrawalWithOldText() {
   expect([last.purposes, last.consentId, text(last)]).toEqual([[], rows()[0]!.consentId, OLD]);
 }
 
-test('a refusal on the fallback copy reaches the log when the server is back', async () => {
+test('a refusal on the fallback copy sends nothing, and its cookies are removed when the server is back', async () => {
   const file = join(instance, 'instance.json'), brand = join(instance, 'brands/example.json');
   const config = JSON.parse(readFileSync(file, 'utf8'));
   writeFileSync(file, JSON.stringify({ ...config, moduleVersion: '0.5.0', hosting: { type: 'server' }, consentLog: {} }));
@@ -156,87 +163,134 @@ test('a refusal on the fallback copy reaches the log when the server is back', a
   const loaded = await publish({ translations: own(OLD) });
   const entry = loaded.entries.find(({ host }) => host === 'www.example.org')!;
   settings = {};
-  script = servedFiles(loaded).get(entry.host)!;
-  route = 502;
+  // The settings block of the fallback copy, run by the module built from this source.
+  script = servedFiles(loaded).get(entry.host)!.replace(moduleFile(entry.version), () => module);
   const { context, page, consent } = await visitor();
   const forgotten: number[] = [];
+  let status = 502;
   await context.addCookies([{ name: 'FPID', value: 'old', domain: '.example.org', path: '/', httpOnly: true, secure: true }]);
   const hasCookie = async () => (await context.cookies()).some(({ name }) => name === 'FPID');
   await page.route('**/_c/forget?analytics&marketing', async (intercept) => {
-    const status = route === 204 ? 204 : 502;
     if (intercept.request().method() === 'POST') forgotten.push(status);
     await intercept.fulfill({ status, headers: status === 204 ? { 'set-cookie': 'FPID=; Max-Age=0; Domain=example.org; Path=/; Secure; HttpOnly' } : {} });
   });
   await page.goto(SITE);
   await button(page, 'Reject all').click();
   await expect.poll(consent).toEqual(['necessary']);
-  // CookieConsent saves the cookie at once and announces the choice a frame later.
-  await expect.poll(async () => (await queue(page)).length).toBe(1);
-  const pending = await queue(page);
-  await expect.poll(() => delivered).toEqual(pending);
-  await page.waitForLoadState('networkidle');
-  expect([stored.size, forgotten, await hasCookie()]).toEqual([0, [502], true]);
-
-  script = workerFile(moduleFile(entry.version), entry);
-  route = 204;
+  await expect.poll(() => forgotten).toEqual([502]);
+  status = 204;
   await page.reload({ waitUntil: 'networkidle' });
-  expect(rows()).toEqual(pending);
-  expect(delivered).toEqual([pending[0], pending[0]]);
-  expect(rows()[0]).toMatchObject({ action: 'first', purposes: [], variant: entry.log!.variants.en });
-  expect(await queue(page)).toEqual([]);
-  expect([forgotten, await hasCookie(), hits]).toEqual([[502, 204], false, 0]);
+  expect([delivered, forgotten, await hasCookie(), hits]).toEqual([[], [502, 204], false, 0]);
   await context.close();
 });
 
-test('a: withdrawal without network is stored once, with the old text, after the network is back', async () => {
+test('a first refusal is remembered and sends nothing', async () => {
+  const { context, page, errors, consent } = await visitor();
+  await page.goto(`${SITE}/a`);
+  await button(page, 'Reject all').click();
+  await expect.poll(consent).toEqual(['necessary']);
+  await openSettings(page);
+  await page.locator('#cc-main .pm [data-role="necessary"]').click();
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(button(page, 'Accept all')).toBeHidden();
+  expect([await consent(), delivered, errors]).toEqual([['necessary'], [], []]);
+  await context.close();
+});
+
+test('a refusal after a new revision is logged only when something was accepted before', async () => {
+  const refused = await visitor();
+  const accepted = await visitor();
+  await refused.page.goto(`${SITE}/a`);
+  await button(refused.page, 'Reject all').click();
+  await accepted.page.goto(`${SITE}/a`);
+  await button(accepted.page, 'Accept all').click();
+  await expect.poll(actions).toEqual(['first']);
+  await publish({ revision: 2, translations: own(NEW) });
+  for (const { page, consent } of [refused, accepted]) {
+    await page.goto(`${SITE}/b`);
+    await button(page, 'Reject all').click();
+    await expect.poll(consent).toEqual(['necessary']);
+    await page.waitForLoadState('networkidle');
+  }
+  await expect.poll(actions).toEqual(['first', 'again']);
+  expect(delivered[1]!.purposes).toEqual([]);
+  expect(delivered[1]!.consentId).toBe(delivered[0]!.consentId);
+  await Promise.all([refused.context.close(), accepted.context.close()]);
+});
+
+test('a withdrawal leaves before the page is silenced and reloaded', async () => {
+  const { context, page, consent, errors } = await visitor();
+  route = 'hold';
+  await page.goto(`${SITE}/a`);
+  await button(page, 'Accept all').click();
+  await expect.poll(() => held.length).toBe(1);
+  await expect.poll(() => hits).toBe(1);
+  // The acceptance is still unanswered: the withdrawal does not wait for it, and the reload does not wait for either.
+  await Promise.all([page.waitForEvent('load'), withdraw(page)]);
+  await expect.poll(actions).toEqual(['first', 'withdraw']);
+  expect([await consent(), hits, errors]).toEqual([['necessary'], 1, []]);
+  held.splice(0).forEach((answer) => answer(204));
+  await context.close();
+});
+
+test('nothing of the log is kept in the browser and entries of older versions are removed', async () => {
+  const { context, page, errors } = await visitor();
+  const old = () => page.evaluate(() => { for (const i of [1, 2]) localStorage.setItem(`visitor-prefs-log:100000000000${i}:old-${i}`, '{"eventId":"old"}'); localStorage.setItem('other', 'stays'); });
+  route = 503;
+  await page.goto(`${SITE}/a`);
+  await old();
+  await page.reload({ waitUntil: 'networkidle' });
+  expect([await kept(page), delivered]).toEqual([[], []]);
+  await button(page, 'Accept all').click();
+  await expect.poll(() => delivered.length).toBe(1);
+  expect(await kept(page)).toEqual([]);
+  // Also on a page without a log.
+  delete settings.logPath;
+  delete settings.logVariants;
+  await old();
+  await revisit(page);
+  expect([await kept(page), await page.evaluate(() => localStorage.getItem('other')), delivered.length, errors]).toEqual([[], 'stays', 1, []]);
+  await context.close();
+});
+
+test('a consent made without network goes out when the network is back, on the same page', async () => {
+  const { context, page, errors } = await visitor();
+  await page.goto(`${SITE}/a`);
+  await expect(button(page, 'Accept all')).toBeVisible();
+  await context.setOffline(true);
+  await button(page, 'Accept all').click();
+  await page.waitForTimeout(500);
+  expect(delivered).toEqual([]);
+  await context.setOffline(false);
+  await expect.poll(() => rows().map((row) => row.action)).toEqual(['first']);
+  expect([delivered.length, errors]).toEqual([1, []]);
+  await context.close();
+});
+
+test('a withdrawal without network has no entry, and the choice works', async () => {
   const { context, page, consent } = await visitor();
   await acceptAll(page);
   await context.setOffline(true);
   await withdraw(page);
   await expect.poll(consent).toEqual(['necessary']);
-  await publish({ translations: own(NEW) });
-  await page.waitForTimeout(500); // the reload fails without network; nothing may leave in the meantime
-  expect(hits).toBe(1);
+  await page.waitForTimeout(500); // the reload fails without network
   await context.setOffline(false);
   await revisit(page);
-  await oneWithdrawalWithOldText();
-  await expect.poll(() => queue(page)).toEqual([]);
-  expect(hits).toBe(1);
+  expect([actions(), hits, await consent()]).toEqual([['first'], 1, ['necessary']]);
   await context.close();
 });
 
-for (const change of ['same cookie', 'new cookie name', 'copy under example_consent_log']) test(`${change === 'same cookie' ? '@J03 ' : ''}b: withdrawal after 503 with ${change}`, async () => {
-  const { context, page, errors, consent } = await visitor();
-  if (change === 'copy under example_consent_log') (settings.cookie as { storageKey: string }).storageKey = 'example_consent_log';
-  await acceptAll(page);
-  route = 503;
-  await Promise.all([page.waitForEvent('load'), withdraw(page)]);
-  expect(await consent()).toEqual(['necessary']);
-  await expect.poll(() => delivered.length).toBeGreaterThan(1);
-  expect(await queue(page)).toHaveLength(1); // still waiting on the reloaded page
-  expect(hits).toBe(1);
-  await publish({ translations: own(NEW) });
-  if (change === 'new cookie name') (settings.cookie as { name: string }).name = 'new_consent';
-  route = 204;
-  await revisit(page);
-  await oneWithdrawalWithOldText();
-  expect(rows()[1]).toEqual(delivered[1]);
-  await expect.poll(() => queue(page)).toEqual([]);
-  expect(errors).toEqual([]);
-  await context.close();
-});
-
-test('c: an entry whose answer is lost is sent again with the same id and stored once', async () => {
+test('an entry whose answer is lost is sent again with the same id and stored once', async () => {
   const { context, page, errors } = await visitor();
-  await acceptAll(page);
   route = 'lose-answer';
-  await Promise.all([page.waitForEvent('load'), withdraw(page)]);
-  await expect.poll(() => stored.size).toBe(2);
-  await revisit(page);
-  await oneWithdrawalWithOldText();
-  expect(delivered.filter((one) => one.eventId === rows()[1]!.eventId).length).toBeGreaterThan(1);
-  await expect.poll(() => queue(page)).toEqual([]);
-  expect(errors).toEqual([]);
+  await page.goto(`${SITE}/a`);
+  await button(page, 'Accept all').click();
+  await expect.poll(() => stored.size).toBe(1);
+  await page.waitForTimeout(200);
+  await online(page);
+  await expect.poll(() => delivered.length).toBe(2);
+  expect(delivered[1]).toEqual(delivered[0]);
+  expect([rows().length, errors]).toEqual([1, []]);
   await context.close();
 });
 
@@ -259,6 +313,7 @@ test('e: with storage that throws, each choice is delivered once and works as be
   await expect.poll(() => delivered.length).toBe(1);
   await Promise.all([page.waitForEvent('load'), withdraw(page)]);
   expect(await consent()).toEqual(['necessary']);
+  await expect.poll(() => delivered.length).toBe(2);
   await revisit(page);
   expect(delivered.map((entry) => entry.action)).toEqual(['first', 'withdraw']);
   expect(hits).toBe(1);
@@ -274,88 +329,117 @@ test('@J02 f: tags wait for consent, more page views add no entry, a withdrawal 
   await expect(button(page, 'Reject all')).toBeVisible();
   expect([await tagRuns(), hits]).toEqual([false, 0]);
   await button(page, 'Reject all').click();
-  await expect.poll(() => stored.size).toBe(1);
-  expect([await tagRuns(), hits]).toEqual([false, 0]);
+  await expect.poll(consent).toEqual(['necessary']);
+  expect([await tagRuns(), hits, delivered]).toEqual([false, 0, []]);
   await openSettings(page);
   await page.locator('#cc-main .pm [data-role="all"]').click();
   await expect.poll(() => hits).toBe(1);
   await page.evaluate(() => { document.cookie = '_ga=1; path=/'; });
   for (let view = 0; view < 3; view++) await revisit(page);
-  expect(rows().map((row) => [row.action, row.purposes])).toEqual([['first', []], ['change', ['analytics', 'marketing']]]);
-  expect(delivered.length).toBe(2);
+  expect(rows().map((row) => [row.action, row.purposes])).toEqual([['change', ['analytics', 'marketing']]]);
+  expect(delivered.length).toBe(1);
   expect(await serviceCookie()).toBe(true);
   const before = hits;
   await Promise.all([page.waitForEvent('load'), withdraw(page)]);
-  await expect.poll(() => rows().map((row) => row.action)).toEqual(['first', 'change', 'withdraw']);
+  await expect.poll(() => rows().map((row) => row.action)).toEqual(['change', 'withdraw']);
   await page.waitForLoadState('networkidle');
   expect(await consent()).toEqual(['necessary']);
   expect([await tagRuns(), hits, await serviceCookie()]).toEqual([false, before, false]);
-  await expect.poll(() => queue(page)).toEqual([]);
   expect(errors).toEqual([]);
   await context.close();
 });
 
-for (const status of [204, 503, 403, 429]) test(`${status === 204 ? '@J05 ' : ''}two quick choices on one page with the first answered ${status}`, async () => {
+// A sign-in parameter keeps GTM waiting, so the second choice does not reload the page.
+for (const status of [204, 503, 403, 429]) test(`${status === 204 ? '@J05 ' : status === 503 ? '@J03 ' : ''}a second choice on one page with the first answered ${status}`, async () => {
   const { context, page, errors } = await visitor();
   route = 'hold';
-  await page.goto(`${SITE}/a`);
-  await button(page, 'Reject all').click();
+  await page.goto(`${SITE}/a?token=1`);
+  await button(page, 'Accept all').click();
   await expect.poll(() => held.length).toBe(1);
-  await openSettings(page);
-  await page.locator('#cc-main .pm [data-role="all"]').click();
-  await expect.poll(() => hits).toBe(1);
-  if (status === 204) expect(await queue(page)).toHaveLength(2);
+  await onlyStatistics(page);
+  await page.waitForTimeout(200);
   expect(delivered.length).toBe(1);
   route = 204;
   held.shift()!(status);
   await page.waitForLoadState('networkidle');
-  expect(delivered.map((row) => row.action)).toEqual([204, 503].includes(status) ? ['first', 'change'] : ['first']);
-  expect(rows().map((row) => row.action)).toEqual(status === 204 ? ['first', 'change'] : status === 503 ? ['change'] : []);
-  if (status !== 204) await revisit(page);
-  expect(rows().map((row) => row.action).sort()).toEqual(['change', 'first']);
-  await expect.poll(() => queue(page)).toEqual([]);
-  expect(errors).toEqual([]);
+  if (status !== 204) {
+    expect([actions(), rows()]).toEqual([['first'], []]);
+    await online(page);
+  }
+  await expect.poll(() => rows().map((row) => row.action)).toEqual(['first', 'withdraw']);
+  if (status !== 204) expect(delivered[1]).toEqual(delivered[0]);
+  expect([delivered.length, errors]).toEqual([status === 204 ? 2 : 3, []]);
   await context.close();
 });
 
-test('a choice made without network goes out when the network is back, on the same page', async () => {
-  const { context, page, errors } = await visitor();
-  await page.goto(`${SITE}/a`);
-  await expect(button(page, 'Reject all')).toBeVisible();
-  await context.setOffline(true);
-  await button(page, 'Reject all').click();
-  await expect.poll(async () => (await queue(page)).length).toBe(1);
-  await context.setOffline(false);
-  await expect.poll(() => stored.size).toBe(1);
-  await expect.poll(() => queue(page)).toEqual([]);
-  expect(errors).toEqual([]);
+test('the next choice sends what is waiting first, and a reload ends the attempts', async () => {
+  const { context, page } = await visitor();
+  route = 503;
+  await page.goto(`${SITE}/a?token=1`);
+  await button(page, 'Accept all').click();
+  await expect.poll(() => delivered.length).toBe(1);
+  route = 204;
+  await onlyStatistics(page);
+  await expect.poll(actions).toEqual(['first', 'first', 'withdraw']);
+  route = 503;
+  await openSettings(page);
+  await page.locator('#cc-main .pm [data-role="all"]').click();
+  await expect.poll(() => delivered.length).toBe(4);
+  route = 204;
+  await revisit(page);
+  await online(page);
+  await page.waitForTimeout(200);
+  expect(delivered.length).toBe(4);
   await context.close();
 });
 
-for (const [status, kept] of [[403, 1], [503, 1], [400, 0], [409, 0], [413, 0]] as const) {
-  test(`an answer ${status} ${kept ? 'keeps the entry in the queue' : 'drops the entry'}`, async () => {
+for (const [status, sends] of [[400, 1], [409, 1], [413, 1], [403, 2], [429, 2], [503, 2]] as const) {
+  test(`an answer ${status} ${sends === 2 ? 'keeps the entry for another try' : 'drops the entry'}`, async () => {
     const { context, page } = await visitor();
     route = status;
     await page.goto(`${SITE}/a`);
-    await button(page, 'Reject all').click();
+    await button(page, 'Accept all').click();
     await expect.poll(() => delivered.length).toBe(1);
-    await expect.poll(async () => (await queue(page)).length).toBe(kept);
+    await page.waitForLoadState('networkidle');
+    await online(page);
+    await page.waitForTimeout(300);
+    expect(delivered.length).toBe(sends);
     await context.close();
   });
 }
 
-test('the queue keeps the newest 50 entries and sends the oldest first', async () => {
+test('the settings show the choice number only with the log on', async () => {
+  const number = (page: Page) => page.locator('#cc-main .pm').getByText(/choice number|numer twojego wyboru/i);
+  for (const [lang, label] of [['pl', 'Numer Twojego wyboru'], ['en', 'Your choice number'], ['de', 'Your choice number']] as const) {
+    delivered = [];
+    const { context, page, errors } = await visitor();
+    await page.goto(`${SITE}/a?lang=${lang}`);
+    await button(page, 'Settings').click();
+    await expect(page.locator('#cc-main .pm__title')).toBeVisible();
+    await expect(number(page)).toHaveCount(0);
+    await page.locator('#cc-main .pm [data-role="all"]').click();
+    await expect.poll(() => delivered.length).toBeGreaterThan(0);
+    const { consentId } = delivered.at(-1)!;
+    await openSettings(page);
+    await expect(number(page)).toHaveText(`${label}: ${consentId}`);
+    await expect(number(page)).toBeVisible();
+    expect(await number(page).evaluate((element) => { getSelection()!.selectAllChildren(element); return getSelection()!.toString(); })).toContain(consentId);
+    await page.locator('#cc-main .pm [data-role="all"]').click();
+    await revisit(page);
+    await openSettings(page);
+    await expect(number(page)).toHaveCount(1);
+    expect(errors).toEqual([]);
+    await context.close();
+  }
+  delete settings.logPath;
+  delete settings.logVariants;
   const { context, page } = await visitor();
-  route = 429;
   await page.goto(`${SITE}/a`);
-  await page.evaluate(() => {
-    for (let i = 0; i < 50; i++) localStorage.setItem(`visitor-prefs-log:${1000000000000 + i}:old-${i}`, JSON.stringify({ eventId: `old-${i}` }));
-  });
-  await button(page, 'Reject all').click();
-  await expect.poll(() => delivered.length).toBeGreaterThan(0);
-  const kept = await queue(page);
-  expect([kept.length, kept[0]!.eventId, kept[49]!.action]).toEqual([50, 'old-1', 'first']);
-  expect(delivered.map((entry) => entry.eventId)).toEqual(['old-1']);
+  await button(page, 'Accept all').click();
+  await expect.poll(() => hits).toBeGreaterThan(0);
+  await openSettings(page);
+  await expect(page.locator('#cc-main .pm__title')).toBeVisible();
+  await expect(number(page)).toHaveCount(0);
   await context.close();
 });
 
@@ -367,7 +451,7 @@ test('without a log address nothing is kept or sent', async () => {
   await button(page, 'Accept all').click();
   await expect.poll(() => hits).toBe(1);
   await revisit(page);
-  expect(await queue(page)).toEqual([]);
+  expect(await kept(page)).toEqual([]);
   expect(delivered).toEqual([]);
   expect(errors).toEqual([]);
   await context.close();
@@ -425,26 +509,6 @@ test('withdrawal silences the page, denies consent and reloads even if the log c
   await context.close();
 });
 
-test('two tabs choosing together both deliver their original decisions after 503', async () => {
-  const { context, page } = await visitor();
-  const other = await context.newPage();
-  route = 503;
-  await Promise.all([page.goto(SITE), other.goto(SITE)]);
-  const choices = [button(page, 'Accept all'), button(other, 'Reject all')];
-  await Promise.all(choices.map((choice) => expect(choice).toBeVisible()));
-  await Promise.all(choices.map((choice) => choice.click()));
-  await expect.poll(() => new Set(delivered.map((entry) => entry.eventId)).size).toBe(2);
-  await Promise.all([page, other].map((tab) => tab.waitForLoadState('networkidle')));
-  const ids = [...new Set(delivered.map((entry) => entry.eventId))].sort();
-  expect((await queue(page)).map((entry) => entry.eventId).sort()).toEqual(ids);
-  route = 204;
-  await revisit(page);
-  expect(rows().map((entry) => entry.eventId).sort()).toEqual(ids);
-  expect(rows().map((entry) => entry.purposes.length).sort()).toEqual([0, 2]);
-  expect(await queue(other)).toEqual([]);
-  await context.close();
-});
-
 test('the archive and action reproduce the text and policy link on the first and revised banners', async () => {
   const { context, page } = await visitor();
   for (const revision of [0, 1]) {
@@ -458,7 +522,8 @@ test('the archive and action reproduce the text and policy link on the first and
     const href = await link.getAttribute('href');
     await openSettings(page);
     const shown = await onScreen(page);
-    await page.locator('#cc-main .pm [data-role="necessary"]').click();
+    // A first refusal has no entry: accept first, so that the refusal on the revised banner is one.
+    await page.locator(`#cc-main .pm [data-role="${revision ? 'necessary' : 'all'}"]`).click();
     await expect.poll(() => stored.size).toBe(revision + 1);
     const { variant, action } = rows()[revision]!;
     const { lang, text } = archive().texts[variant]!;
@@ -471,7 +536,7 @@ test('the archive and action reproduce the text and policy link on the first and
   await context.close();
 });
 
-test('a withdrawal without network is stored once with the old text, and the operator can remove the person', async () => {
+test('a withdrawal is stored with the old text, and the operator can remove the person', async () => {
   const bundle = join(directory, 'handler.mjs');
   await build({ entryPoints: ['cookiestack-edge/src/handler.ts'], bundle: true, format: 'esm', outfile: bundle });
   const { createHandler } = await import(pathToFileURL(bundle).href);
@@ -494,12 +559,10 @@ test('a withdrawal without network is stored once with the old text, and the ope
     await button(page, 'Accept all').click();
     await expect.poll(async () => (await rows()).length).toBe(1);
     await expect.poll(() => hits).toBe(1);
-    await context.setOffline(true);
+    await serve(NEW);
     await Promise.all([page.waitForEvent('load'), withdraw(page)]);
     await expect.poll(consent).toEqual(['necessary']);
-    await serve(NEW);
-    expect(await rows()).toHaveLength(1);
-    await context.setOffline(false);
+    await expect.poll(async () => (await rows()).length).toBe(2);
     await revisit(page);
     expect((await rows()).map((entry) => entry.action)).toEqual(['first', 'withdraw']);
     expect(hits).toBe(1);

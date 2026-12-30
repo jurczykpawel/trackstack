@@ -63,6 +63,8 @@ export function createLog() {
     const { eventId, consentId, variant, purposes, action } = entry;
     if (!uuid(eventId) || !uuid(consentId) || typeof variant !== 'string' || !HASH.test(variant) || !ACTIONS.includes(action)
       || !Array.isArray(purposes) || !purposes.every((purpose) => PURPOSES.includes(purpose))) return 400;
+    // Modules before 0.6.0 send a first refusal: it is not kept.
+    if (action === 'first' && !purposes.length) return 204;
     // Not 400: just after a publication an older Worker may still answer, and the browser would drop the entry.
     const group = Object.hasOwn(accepted, variant) ? accepted[variant] : undefined;
     if (!group) return 503;
