@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "hosting": { "type": "server" },
+  "moduleVersion": "0.5.1",
+  "sgtmOrigins": ["https://t.example.org"],
+  "consentLog": {}
+}

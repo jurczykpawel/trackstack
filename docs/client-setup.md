@@ -22,10 +22,12 @@ export KIT=/path/to/trackstack
 export SITE_REPO=/path/to/your-repo
 export INST="$SITE_REPO/trackstack"
 cd "$KIT" && npm ci && (cd cookiestack-edge && npm ci)
-cp -R "$KIT/examples/client" "$INST"
+cp -R "$KIT/examples/client" "$INST"      # path C, your own server: examples/server
 mv "$INST/brands/example.json" "$INST/brands/mybrand.json"   # name it after your brand
 echo 'trackstack/dist/' >> "$SITE_REPO/.gitignore"
 ```
+
+`examples/client` is a site and a shop on Cloudflare with their own banner texts. `examples/server` is one site on your own server with the built-in texts, a consent log, a measurement server, and containers and a GA4 property that `publish` makes.
 
 `$INST/instance.json`:
 
@@ -43,7 +45,7 @@ echo 'trackstack/dist/' >> "$SITE_REPO/.gitignore"
 | `id`, `groups[].id` | your own names |
 | `tools` | what the container really loads: `ga4`, `meta-pixel`, `tiktok-pixel` |
 | `revision` | start at `1`; the rule is in step 8 |
-| `cookie` | `name` (e.g. `mybrand_consent`; name it in the privacy policy too), `days`, `domain` (main domain), `storageKey` (copy of the decision in the browser) |
+| `cookie` | `name` (e.g. `mybrand_consent`; name it in the privacy policy too), `days`, `domain` (only to share the decision between subdomains, e.g. `example.org` for the site and `shop.example.org`; without it the cookie stays on the host that set it), `storageKey` (copy of the decision in the browser) |
 | `policyHref` | privacy policy address |
 | `translations` | your own texts; the example has English only, with `example.org` links. Remove the whole field to get the built-in Polish/English text chosen by `<html lang>` (other languages get Polish) |
 | `sites[].hosts` | every host of the site, including `www` |
@@ -76,6 +78,8 @@ To have TrackStack manage its container too (step 7), add this entry to `trackin
 cd "$KIT/cookiestack-edge"
 npm run check -- --instance "$INST"    # expected: ok: <number of hosts> hosts
 ```
+
+With an id still `"new"` (as in `examples/server`) run `npm run trackstack -- check --instance "$INST"` in `$KIT` instead; it ends with `ok`.
 
 `warning: GTM-…: no entry in tracking` is fine when you manage the container by hand.
 
@@ -162,7 +166,9 @@ After **every** change to the instance: `check`, `build`, upload to all hosts, `
 
 For a site that stands behind Caddy, nginx or another web server on a machine you control. You get what path A gives (the banner from your own domain, removal of the measurement server's cookies after a refusal, the [consent log](../cookiestack-edge/README.md#consent-log)), without Cloudflare. `gtmPath` is path A only.
 
-Set `"hosting": { "type": "server" }` in `instance.json`, remove every `gtmPath` from the brand file, add `"consentLog": {}` if you want the log, and publish:
+Start from `examples/server` (step 2). In an instance made from `examples/client`, set `"hosting": { "type": "server" }` in `instance.json`, remove every `gtmPath` from the brand file and add `"consentLog": {}` if you want the log.
+
+With Caddy and Docker on the server, one command of [StackPilot](https://github.com/jurczykpawel/stackpilot/blob/main/apps/sgtm/README.md#with-trackstack) publishes and then does the server work of this section: it copies and starts the container, sets up the Caddy route with the fallback copy and installs the measurement server. You go on with step 5. By hand:
 
 ```sh
 cd "$KIT"
@@ -299,6 +305,8 @@ A normal browser, private window, developer tools → Network, "Preserve log". L
 3. Close the private window and open a new one (deleting the cookie is not enough, the decision has a copy in `localStorage`). Accept all: the `GTM-…` container loads **once**.
 4. In the same window open the shop: no banner, the container loads once.
 5. Footer link → reject: the page reloads, 0 requests from the list, also on the site after coming from the shop.
+
+6. With `consentLog`: read a choice back. The browser console gives its id when the brand file sets `cookie.name` to `mybrand_consent`: `JSON.parse(decodeURIComponent(document.cookie.match(/mybrand_consent=([^;]+)/)[1])).consentId`. Then on your own server: `docker compose exec consent node server.mjs decisions '<consentId>'` ([path C](#4a-path-c-your-own-server-with-docker)); on Cloudflare: [Consent log](../cookiestack-edge/README.md#consent-log).
 
 The console must not show `[visitor-prefs] not started`.
 

@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "example",
+  "groups": [
+    {
+      "id": "site",
+      "consent": {
+        "tools": ["ga4", "meta-pixel"],
+        "revision": 1,
+        "cookie": { "name": "example_consent", "days": 365, "storageKey": "example_cc_v1" },
+        "policyHref": "https://example.org/privacy"
+      },
+      "sites": [{ "hosts": ["example.org"], "gtmId": "new" }]
+    }
+  ],
+  "tracking": [
+    {
+      "source_brand": "example",
+      "label": "Example",
+      "domain": "example.org",
+      "sgtm_url": "https://t.example.org",
+      "web": "new",
+      "server": "new",
+      "ga4_measurement_id": "new",
+      "meta_pixel_id": "100000000000001",
+      "capi_token_entry": "Meta CAPI Token - Example"
+    }
+  ]
+}
