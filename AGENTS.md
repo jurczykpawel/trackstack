@@ -1,6 +1,6 @@
 # TrackStack
 
-CookieStack is the consent module of TrackStack. Use Node.js 26+ and TypeScript; the consent log is a Cloudflare D1 database. The browser runtime uses Vanilla CookieConsent with custom CSS.
+CookieStack is the consent module of TrackStack. Use Node.js 26+ and TypeScript; the consent log is a Cloudflare D1 database, or SQLite on your own server. The browser runtime uses Vanilla CookieConsent with custom CSS.
 
 ## Rules
 
