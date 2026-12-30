@@ -54,7 +54,7 @@ echo 'trackstack/dist/' >> "$SITE_REPO/.gitignore"
 | `sites[].umami.websiteId` | website id from Umami |
 | `tracking` | only if step 7 manages the containers; otherwise remove |
 
-To keep a record of consents and their withdrawals, see [Consent log](../cookiestack-edge/README.md#consent-log) (optional, off by default).
+To keep a record of consents and their withdrawals, see [Consent log](../cookiestack-edge/README.md#consent-log) (optional, off by default). See the [policy templates and steps for visitor requests](consent-log-policy.md).
 
 **One group or several?** A group is one decision of a visitor. A site and a shop with the same data controller, policy and tools: one group with `cookie.domain`. An application with other terms or tools: its own group with its own cookie name. One group cannot cover two different domains.
 

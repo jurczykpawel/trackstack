@@ -234,10 +234,14 @@ it('one person is read and erased on the server', async () => {
   await log(port);
   await log(port, decision({ eventId: OTHER, purposes: [], action: 'withdraw' }));
   await log(port, decision({ eventId: '00000000-0000-4000-8000-000000000003', consentId: OTHER }));
-  const found = JSON.parse(command('decisions', ID.toUpperCase()).stdout);
+  const guide = readFileSync('../docs/consent-log-policy.md', 'utf8');
+  const commands = [...guide.matchAll(/^docker compose exec consent node server\.mjs (\w+) '<consentId>'$/gm)];
+  const actions = commands.map(match => match[1]!);
+  expect(actions).toEqual(['decisions', 'erase']);
+  const found = JSON.parse(command(actions[0]!, ID.toUpperCase()).stdout);
   expect(found.map((one: object) => Object.keys(one))).toEqual(Array(2).fill(['event_id', 'consent_id', 'host', 'grp', 'variant', 'purposes', 'action', 'received']));
   expect(found[0]).toMatchObject({ event_id: ID, consent_id: ID, host: HOST, grp: 'example/site-and-shop', purposes: ['analytics'], action: 'first', received: expect.stringMatching(/^\d{4}-.*Z$/) });
-  expect(command('erase', ID).stdout).toBe('removed: 2\n');
+  expect(command(actions[1]!, ID).stdout).toBe('removed: 2\n');
   expect(JSON.parse(command('decisions', ID).stdout)).toEqual([]);
   expect(JSON.parse(command('decisions', OTHER).stdout)).toHaveLength(1);
   for (const args of [['erase', 'me'], ['erase'], ['other', ID]]) expect([args, command(...args).status]).toEqual([args, 1]);

@@ -121,6 +121,8 @@ It is what an entry of the [consent log](#consent-log) points at. `versions/text
 
 ## Consent log
 
+[Privacy policy templates and visitor requests](../docs/consent-log-policy.md) for site owners.
+
 Off by default. With it, every consent of a visitor and every withdrawal becomes one row in a database of yours: D1 in your own Cloudflare account, or SQLite on your own server (`hosting.type: "server"`, where the steps, reading and removal of one person and backups are in [path C](../docs/client-setup.md#4a-path-c-your-own-server-with-docker)). The rest of this section describes Cloudflare; what is stored, for how long and the route are the same on both. It needs module 0.5.0 or newer; `check` names the one that does not. What follows about the browser is true from 0.6.0.
 
 A first or repeated refusal is not logged. A choice without any purpose is one only when the choice saved before had a purpose (a withdrawal, or a refusal when asked again after a changed revision). Each visitor with a saved choice sees its number (the consent ID) in the settings. An older module still sends a first refusal: the route answers 204 and stores nothing. During an outage a single consent or withdrawal can have no entry, while the choice itself works.

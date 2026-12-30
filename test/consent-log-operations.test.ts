@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
-import { build, loadInstance, moduleFile } from '../cookiestack-edge/scripts/instance.ts';
+import { brandFile, instanceFile, build, loadInstance, moduleFile } from '../cookiestack-edge/scripts/instance.ts';
 import { decisionsOf, eraseDecisions, liveFile, liveTargets, type Targets } from '../operations.js';
 
 const KEY = 'cf-secret-key-0123456789';
@@ -104,6 +104,22 @@ after(() => miniflare?.dispose());
 
 const operator = (run: Targets['log'] = async (sql, params) => (await db.prepare(sql).bind(...params).all()).results) => ({ log: run }) as Targets;
 const ids = async (consentId = ME) => (await decisionsOf(instance(), operator(), consentId)).map((row) => row.event_id);
+
+test('the owner guide uses the settings and operations exercised here', () => {
+  const guide = readFileSync('docs/consent-log-policy.md', 'utf8');
+  const cookie = brandFile.shape.groups.element.shape.consent.shape.cookie.unwrap().shape;
+  const consentLog = instanceFile.shape.consentLog.unwrap().shape;
+  const fields = [...guide.matchAll(/`((?:cookie|consentLog)\.\w+)`/g)].map(match => match[1]!);
+  assert.deepEqual([...new Set(fields)].sort(), ['consentLog.days', 'cookie.days', 'cookie.name', 'cookie.storageKey']);
+  for (const field of fields) {
+    const [section, key] = field.split('.');
+    assert.ok(Object.hasOwn(section === 'cookie' ? cookie : consentLog, key!), field);
+  }
+  assert.ok(instanceFile.shape.hosting && guide.includes('`hosting`'));
+  for (const operation of [decisionsOf, eraseDecisions]) {
+    assert.ok(guide.includes(`${operation.name}(dir, targets, consentId)`), operation.name);
+  }
+});
 
 test('finds the database in `hosting` too, and there is none for files', async () => {
   const written = (hosting: object) => {
