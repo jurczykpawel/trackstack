@@ -1,6 +1,7 @@
 // What an AI agent of a client reads: the schemas of the instance files and the guide in skills/trackstack.
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -59,4 +60,11 @@ test('every example of the agent guide passes check', () => {
       }
     }
   }
+});
+
+test('every example instance passes check, one of them on your own server', () => {
+  const names = readdirSync(join(root, 'examples'));
+  assert.ok(names.includes('server'));
+  // The command, because only it accepts "new" for what publish will make.
+  for (const name of names) assert.match(execFileSync(join(root, 'node_modules/.bin/tsx'), ['cli.ts', 'check', '--instance', join('examples', name)], { cwd: root, encoding: 'utf8' }), /^ok$/m, name);
 });

@@ -38,7 +38,7 @@ For freelancers, small businesses and agencies that want analytics and ad measur
 ```sh
 git clone https://github.com/jurczykpawel/trackstack.git && cd trackstack
 npm ci && (cd cookiestack-edge && npm ci)
-cp -R examples/client ../my-client
+cp -R examples/client ../my-client      # your own server: examples/server
 ```
 
 The copy is your instance, a directory of data only. In `../my-client`, replace the invented hosts, ids and texts with yours: every field is in [docs/client-setup.md](docs/client-setup.md). Without Umami, remove `umamiSrc` and `umami`. `gtmPath` serves GTM from your domain through a second Worker; remove it if you do not want that. Then:
@@ -64,7 +64,7 @@ Add the banner high in `<head>` on every page, and remove the old trackers and c
 - **Look before you publish:** `npm run trackstack -- plan --instance ../my-client` shows what each container would change (exit 2 = differences).
 - **After publishing:** `npm run trackstack -- status --instance ../my-client` compares hosts and containers with the last publication and asks each measurement server for `/healthy`. `publish --resume` finishes a failed one; `--same-meaning` accepts changed consent texts.
 
-The example fits the free version: one consent group and one domain.
+Both examples fit the free version: one consent group and one domain.
 
 ## For AI agents
 
