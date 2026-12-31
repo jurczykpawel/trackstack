@@ -168,6 +168,8 @@ For a site that stands behind Caddy, nginx or another web server on a machine yo
 
 Start from `examples/server` (step 2). In an instance made from `examples/client`, set `"hosting": { "type": "server" }` in `instance.json`, remove every `gtmPath` from the brand file and add `"consentLog": {}` if you want the log.
 
+Moving from path A: while the old Worker still has routes for `/_c/*`, it can answer instead of your server and write choices to its own database. When the container runs, remove the routes in the Cloudflare dashboard (**Workers Routes** of the zone).
+
 With Caddy and Docker on the server, one command of [StackPilot](https://github.com/jurczykpawel/stackpilot/blob/main/apps/sgtm/README.md#with-trackstack) publishes and then does the server work of this section: it copies and starts the container, sets up the Caddy route with the fallback copy and installs the measurement server. You go on with step 5. By hand:
 
 ```sh
