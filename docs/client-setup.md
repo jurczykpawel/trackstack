@@ -168,6 +168,8 @@ For a site that stands behind Caddy, nginx or another web server on a machine yo
 
 Start from `examples/server` (step 2). In an instance made from `examples/client`, set `"hosting": { "type": "server" }` in `instance.json`, remove every `gtmPath` from the brand file and add `"consentLog": {}` if you want the log.
 
+Moving from path A: while the old Worker still has routes for `/_c/*`, it can answer instead of your server and write choices to its own database. When the container runs, remove the routes in the Cloudflare dashboard (**Workers Routes** of the zone).
+
 With Caddy and Docker on the server, one command of [StackPilot](https://github.com/jurczykpawel/stackpilot/blob/main/apps/sgtm/README.md#with-trackstack) publishes and then does the server work of this section: it copies and starts the container, sets up the Caddy route with the fallback copy and installs the measurement server. You go on with step 5. By hand:
 
 ```sh
@@ -291,6 +293,8 @@ On every host, as high in `<head>` as possible (no `defer`, no `async`):
   ```html
   <script type="application/json" id="visitor-prefs-styles">"#cc-main { --cc-btn-primary-bg: #225848; --cc-btn-primary-border-color: #225848; }"</script>
   ```
+
+  With a dark background set on `#cc-main`, also set `--cc-footer-bg`, `--cc-footer-color` and `--cc-footer-border-color` there. The library sets their defaults on `:root`, so without these three the strip with the policy link stays light.
 
 - Another language or policy on one page: before the script add `<script type="application/json" id="visitor-prefs-config">{"lang":"en"}</script>` (only `lang` and `policyHref` count). The module follows the page, not the browser. For one page that should speak the visitor's language, write the value before the module loads: `<script type="application/json" id="visitor-prefs-config">{}</script><script>document.getElementById('visitor-prefs-config').textContent = JSON.stringify({ lang: /^pl\b/i.test(navigator.language) ? 'pl' : 'en' })</script>`.
 - The file works only on the hosts of its group. To preview it on localhost add `?consent-preview` to the address, also when you reload. The preview has its own cookie (`<name>_preview`), no copy in `localStorage`, no Umami, and a stand-in container `GTM-PREVIEW` instead of yours: after consent Google answers it with an error, which is expected. Check your own container on the real host (step 6).
